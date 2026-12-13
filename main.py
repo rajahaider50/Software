@@ -46,6 +46,7 @@ from ui_effects import (
     CapsuleBarChart,
     DonutStatCanvas,
     MiniCalendarWidget,
+    apply_window_icon,
     configure_modern_ttk_style,
     load_icon,
 )
@@ -64,6 +65,8 @@ def open_file(path):
 
 
 class LoginWindow(tk.Tk):
+    """Hospital Royal-Blue & Porcelain-White Sign In / Sign Up Window (100% reliable Windows rendering)."""
+
     def __init__(self, sound=None):
         super().__init__()
         init_db()
@@ -71,128 +74,203 @@ class LoginWindow(tk.Tk):
         self.sound = sound or SoundEngine()
         self._icons = {}
 
-        self.title("Pathology Lab Pro - Master Suite Sign In")
-        w, h = 760, 440
+        apply_window_icon(self, "app_icon.ico")
+        self.title("Pathology Lab Pro - Hospital Sign In")
+        w, h = 780, 470
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
         self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}")
         self.resizable(False, False)
-        self.configure(bg=COLORS["navy_deep"])
+        self.configure(bg=COLORS["bg_canvas"])
         configure_modern_ttk_style(self)
 
-        try:
-            self.attributes("-alpha", 0.0)
-            self._fade_in(0.0)
-        except Exception:
-            pass
+        # Main outer container packed cleanly (no alpha/place glitches on Windows)
+        container = tk.Frame(self, bg="#FFFFFF", highlightbackground=COLORS["border"], highlightthickness=1)
+        container.pack(fill="both", expand=True, padx=18, pady=18)
 
-        shell = tk.Frame(self, bg="#FFFFFF", highlightbackground=COLORS["cyan"], highlightthickness=2)
-        shell.place(relx=0.5, rely=0.5, anchor="center", width=704, height=388)
-
-        left = tk.Frame(shell, bg=COLORS["navy"], width=292, padx=24, pady=24)
+        # Left Hospital Welcome Panel
+        left = tk.Frame(container, bg=COLORS["navy_deep"], width=295, padx=24, pady=24)
         left.pack(side="left", fill="y")
         left.pack_propagate(False)
 
         emblem = load_icon("lab_emblem.png", self._icons)
         if emblem:
-            tk.Label(left, image=emblem, bg=COLORS["navy"]).pack(anchor="w", pady=(2, 10))
+            tk.Label(left, image=emblem, bg=COLORS["navy_deep"]).pack(anchor="w", pady=(0, 12))
 
         tk.Label(
             left,
             text="PATHOLOGY LAB PRO",
             font=("Segoe UI", 15, "bold"),
-            bg=COLORS["navy"],
+            bg=COLORS["navy_deep"],
             fg="#FFFFFF",
         ).pack(anchor="w")
         tk.Label(
             left,
-            text="Master Clinical & Diagnostic Suite",
+            text="Hospital Clinical & Diagnostic Suite",
             font=("Segoe UI", 9, "bold"),
-            bg=COLORS["navy"],
-            fg="#67E8F9",
-        ).pack(anchor="w", pady=(2, 10))
+            bg=COLORS["navy_deep"],
+            fg="#93C5FD",
+        ).pack(anchor="w", pady=(2, 12))
 
-        LivePulseCanvas(left, width=230, height=34, bg=COLORS["navy"], line_color="#22D3EE").pack(anchor="w", pady=(0, 12))
+        LivePulseCanvas(left, width=230, height=32, bg=COLORS["navy_deep"], line_color="#38BDF8").pack(anchor="w", pady=(0, 14))
+
+        features = [
+            "Patient Intake & 80mm Receipts",
+            "Auto-Flagged Lab Results (A4 PDF)",
+            "Referring Doctors CRM & Profiles",
+            "Pending Dues & Cash Analytics",
+        ]
+        for ft in features:
+            row = tk.Frame(left, bg=COLORS["navy_deep"])
+            row.pack(fill="x", pady=3)
+            tk.Label(row, text="✓", font=("Segoe UI", 9, "bold"), bg=COLORS["navy_deep"], fg="#34D399").pack(side="left", padx=(0, 6))
+            tk.Label(row, text=ft, font=("Segoe UI", 9), bg=COLORS["navy_deep"], fg="#E2E8F0").pack(side="left")
 
         tk.Label(
             left,
-            text="Complete Lab Management: Bookings, Auto-Flagged Results, A4 Reports, 80mm Receipts, Referring Doctors CRM & Live Analytics.",
-            font=("Segoe UI", 9),
-            bg=COLORS["navy"],
-            fg="#CBD5E1",
-            wraplength=240,
-            justify="left",
-        ).pack(anchor="w")
-        tk.Label(
-            left,
-            text="Demo Access: admin / 1234  or  staff / 1234",
+            text="Default: admin / 1234  or  staff / 1234",
             font=("Segoe UI", 8),
-            bg=COLORS["navy"],
-            fg="#94A3B8",
+            bg=COLORS["navy_deep"],
+            fg="#93C5FD",
         ).pack(side="bottom", anchor="w")
 
-        right = tk.Frame(shell, bg="#FFFFFF", padx=32, pady=28)
+        # Right Auth Area (Sign In + Sign Up switcher)
+        right = tk.Frame(container, bg="#FFFFFF", padx=30, pady=22)
         right.pack(side="right", fill="both", expand=True)
 
-        tk.Label(right, text="Sign in to Master Workspace", font=("Segoe UI", 16, "bold"), bg="#FFFFFF", fg=COLORS["navy"]).pack(anchor="w")
-        tk.Label(right, text="Enter your User ID and password to open the laboratory system.", font=("Segoe UI", 9), bg="#FFFFFF", fg=COLORS["text_soft"]).pack(anchor="w", pady=(2, 18))
+        tab_bar = tk.Frame(right, bg="#F1F5F9", padx=4, pady=4)
+        tab_bar.pack(fill="x", pady=(0, 16))
+        self.btn_tab_in = tk.Button(
+            tab_bar, text="Sign In", font=("Segoe UI", 9, "bold"), relief="flat", bd=0, padx=14, pady=6, cursor="hand2",
+            command=lambda: self._switch_auth_tab("in"),
+        )
+        self.btn_tab_in.pack(side="left", fill="x", expand=True)
+        self.btn_tab_up = tk.Button(
+            tab_bar, text="Create Account (Sign Up)", font=("Segoe UI", 9, "bold"), relief="flat", bd=0, padx=14, pady=6, cursor="hand2",
+            command=lambda: self._switch_auth_tab("up"),
+        )
+        self.btn_tab_up.pack(side="left", fill="x", expand=True, padx=(4, 0))
 
-        tk.Label(right, text="User ID (Username)", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
+        self.frm_signin = tk.Frame(right, bg="#FFFFFF")
+        self.frm_signup = tk.Frame(right, bg="#FFFFFF")
+
+        # --- Sign In Form ---
+        tk.Label(self.frm_signin, text="Welcome Back", font=("Segoe UI", 16, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
+        tk.Label(self.frm_signin, text="Enter your hospital credentials to open your workspace.", font=("Segoe UI", 9), bg="#FFFFFF", fg=COLORS["text_soft"]).pack(anchor="w", pady=(2, 14))
+
+        tk.Label(self.frm_signin, text="User ID (Username)", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
         self.var_user = tk.StringVar(value="admin")
-        ttk.Entry(right, textvariable=self.var_user, font=("Segoe UI", 10)).pack(fill="x", pady=(4, 12))
+        ent_u = tk.Entry(self.frm_signin, textvariable=self.var_user, font=("Segoe UI", 10), bg="#F8FAFC", fg=COLORS["text_dark"], relief="solid", bd=1)
+        ent_u.pack(fill="x", ipady=6, pady=(4, 12))
 
-        tk.Label(right, text="Password", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
+        tk.Label(self.frm_signin, text="Password", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
         self.var_pass = tk.StringVar(value="1234")
-        ent_p = ttk.Entry(right, textvariable=self.var_pass, show="*", font=("Segoe UI", 10))
-        ent_p.pack(fill="x", pady=(4, 18))
-        ent_p.bind("<Return>", lambda _e: self.do_login())
+        self.ent_p = tk.Entry(self.frm_signin, textvariable=self.var_pass, show="*", font=("Segoe UI", 10), bg="#F8FAFC", fg=COLORS["text_dark"], relief="solid", bd=1)
+        self.ent_p.pack(fill="x", ipady=6, pady=(4, 8))
+        self.ent_p.bind("<Return>", lambda _e: self.do_login())
+
+        self.var_show_pw = tk.IntVar(value=0)
+        tk.Checkbutton(
+            self.frm_signin, text="Show Password", variable=self.var_show_pw,
+            bg="#FFFFFF", fg=COLORS["text_muted"], activebackground="#FFFFFF",
+            font=("Segoe UI", 8), cursor="hand2",
+            command=lambda: self.ent_p.configure(show="" if self.var_show_pw.get() else "*"),
+        ).pack(anchor="w", pady=(0, 12))
 
         HoverButton(
-            right,
-            text="LOGIN TO DASHBOARD",
+            self.frm_signin,
+            text="LOGIN TO HOSPITAL SUITE",
             command=self.do_login,
             bg=COLORS["navy"],
-            hover_bg=COLORS["navy_mid"],
+            hover_bg=COLORS["navy_deep"],
             font=("Segoe UI", 10, "bold"),
             pady=10,
             sound=self.sound,
         ).pack(fill="x")
 
-        quick = tk.Frame(right, bg="#FFFFFF")
+        quick = tk.Frame(self.frm_signin, bg="#FFFFFF")
         quick.pack(fill="x", pady=(14, 0))
         tk.Button(
-            quick,
-            text="Fill Admin",
-            bg="#EEF5FA",
-            fg=COLORS["navy"],
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            padx=12,
-            pady=5,
-            cursor="hand2",
+            quick, text="Fill Admin (1234)", bg="#EFF6FF", fg=COLORS["navy"], relief="flat",
+            font=("Segoe UI", 8, "bold"), padx=12, pady=5, cursor="hand2",
             command=lambda: (self.var_user.set("admin"), self.var_pass.set("1234")),
         ).pack(side="left")
         tk.Button(
-            quick,
-            text="Fill Staff",
-            bg="#EEF5FA",
-            fg=COLORS["text_muted"],
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            padx=12,
-            pady=5,
-            cursor="hand2",
+            quick, text="Fill Staff (1234)", bg="#F0FDFA", fg=COLORS["teal"], relief="flat",
+            font=("Segoe UI", 8, "bold"), padx=12, pady=5, cursor="hand2",
             command=lambda: (self.var_user.set("staff"), self.var_pass.set("1234")),
         ).pack(side="left", padx=8)
 
-    def _fade_in(self, a):
-        nxt = min(1.0, a + 0.14)
-        try:
-            self.attributes("-alpha", nxt)
-        except Exception:
+        # --- Sign Up Form ---
+        tk.Label(self.frm_signup, text="Register Staff / Operator", font=("Segoe UI", 15, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
+        tk.Label(self.frm_signup, text="Create a new login account saved in pathology_lab.db.", font=("Segoe UI", 9), bg="#FFFFFF", fg=COLORS["text_soft"]).pack(anchor="w", pady=(2, 12))
+
+        self.var_su_user = tk.StringVar()
+        self.var_su_name = tk.StringVar()
+        self.var_su_pass = tk.StringVar()
+        self.var_su_role = tk.StringVar(value="Operator")
+
+        for lbl, var, is_pw in [
+            ("New User ID *:", self.var_su_user, False),
+            ("Full Name *:", self.var_su_name, False),
+            ("Password *:", self.var_su_pass, True),
+        ]:
+            tk.Label(self.frm_signup, text=lbl, font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
+            tk.Entry(self.frm_signup, textvariable=var, show="*" if is_pw else "", font=("Segoe UI", 10), bg="#F8FAFC", fg=COLORS["text_dark"], relief="solid", bd=1).pack(fill="x", ipady=5, pady=(3, 8))
+
+        HoverButton(
+            self.frm_signup,
+            text="CREATE ACCOUNT & SIGN IN",
+            command=self.do_signup,
+            bg=COLORS["teal"],
+            hover_bg="#0F766E",
+            font=("Segoe UI", 10, "bold"),
+            pady=9,
+            sound=self.sound,
+        ).pack(fill="x", pady=(8, 0))
+
+        self._switch_auth_tab("in")
+        self.update_idletasks()
+        ent_u.focus_set()
+
+    def _switch_auth_tab(self, which):
+        if which == "in":
+            self.frm_signup.pack_forget()
+            self.frm_signin.pack(fill="both", expand=True)
+            self.btn_tab_in.configure(bg=COLORS["navy"], fg="#FFFFFF")
+            self.btn_tab_up.configure(bg="#F1F5F9", fg=COLORS["text_muted"])
+        else:
+            self.frm_signin.pack_forget()
+            self.frm_signup.pack(fill="both", expand=True)
+            self.btn_tab_up.configure(bg=COLORS["teal"], fg="#FFFFFF")
+            self.btn_tab_in.configure(bg="#F1F5F9", fg=COLORS["text_muted"])
+
+    def do_signup(self):
+        u = self.var_su_user.get().strip()
+        fn = self.var_su_name.get().strip()
+        pw = self.var_su_pass.get().strip()
+        if not u or not fn or not pw:
+            self.sound.play("error")
+            messagebox.showwarning("Missing Info", "User ID, Full Name aur Password sab lazmi hain.")
             return
-        if nxt < 1.0:
-            self.after(22, lambda: self._fade_in(nxt))
+        conn = get_conn()
+        exists = conn.execute("SELECT id FROM users WHERE username = ?", (u,)).fetchone()
+        if exists:
+            conn.close()
+            self.sound.play("error")
+            messagebox.showerror("Already Exists", f"User ID '{u}' pehle se maujood hai. Koi aur ID chunein.")
+            return
+        conn.execute(
+            "INSERT INTO users (username, full_name, password_hash, role, is_active) VALUES (?, ?, ?, 'Operator', 1)",
+            (u, fn, hash_pw(pw)),
+        )
+        conn.commit()
+        conn.close()
+        self.sound.play("success")
+        user = verify_user(u, pw)
+        log_activity("signup", f"New Staff Registered: {fn}", f"Username: {u}", u)
+        self.destroy()
+        LabSoftwareApp(user, sound=self.sound).mainloop()
 
     def do_login(self):
         user = verify_user(self.var_user.get(), self.var_pass.get())
@@ -215,6 +293,7 @@ class LabSoftwareApp(tk.Tk):
         self.sound = sound or SoundEngine()
         self._icons = {}
 
+        apply_window_icon(self, "app_icon.ico")
         self.title(f"Pathology Lab Pro Master  |  {current_user['full_name']} ({current_user['role']})")
         self.geometry("1380x850")
         self.minsize(1180, 700)
@@ -228,8 +307,8 @@ class LabSoftwareApp(tk.Tk):
         self.pages = {}
         self.active_page_key = None
 
-        # Root layout: Deep Teal-Navy Sidebar + Workspace
-        self.sidebar = tk.Frame(self, bg=COLORS["navy_deep"], width=248)
+        # Root layout: Crisp Hospital White Sidebar + Soft Ice Workspace
+        self.sidebar = tk.Frame(self, bg=COLORS["sidebar_bg"], width=248, highlightbackground=COLORS["border"], highlightthickness=1)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
 
@@ -247,19 +326,19 @@ class LabSoftwareApp(tk.Tk):
         self.switch_page("dashboard", animate_text=True)
 
     def _build_sidebar(self):
-        brand = tk.Frame(self.sidebar, bg=COLORS["navy_deep"], padx=16, pady=16)
+        brand = tk.Frame(self.sidebar, bg=COLORS["sidebar_bg"], padx=16, pady=16)
         brand.pack(fill="x")
         emblem = load_icon("lab_emblem.png", self._icons)
         if emblem:
-            tk.Label(brand, image=emblem, bg=COLORS["navy_deep"]).pack(side="left", padx=(0, 10))
-        btxt = tk.Frame(brand, bg=COLORS["navy_deep"])
+            tk.Label(brand, image=emblem, bg=COLORS["sidebar_bg"]).pack(side="left", padx=(0, 10))
+        btxt = tk.Frame(brand, bg=COLORS["sidebar_bg"])
         btxt.pack(side="left", fill="x")
-        tk.Label(btxt, text="Pathology Lab Pro", font=("Segoe UI", 12, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
-        tk.Label(btxt, text="MASTER CLINICAL SUITE", font=("Segoe UI", 8, "bold"), bg=COLORS["navy_deep"], fg="#22D3EE").pack(anchor="w")
+        tk.Label(btxt, text="Pathology Lab Pro", font=("Segoe UI", 12, "bold"), bg=COLORS["sidebar_bg"], fg=COLORS["text_dark"]).pack(anchor="w")
+        tk.Label(btxt, text="HOSPITAL SUITE v5.0", font=("Segoe UI", 8, "bold"), bg=COLORS["sidebar_bg"], fg=COLORS["teal"]).pack(anchor="w")
 
-        tk.Frame(self.sidebar, bg="#134257", height=1).pack(fill="x", padx=14)
+        tk.Frame(self.sidebar, bg=COLORS["border"], height=1).pack(fill="x", padx=14)
 
-        nav_wrap = tk.Frame(self.sidebar, bg=COLORS["navy_deep"], padx=10, pady=8)
+        nav_wrap = tk.Frame(self.sidebar, bg=COLORS["sidebar_bg"], padx=10, pady=8)
         nav_wrap.pack(fill="both", expand=True)
 
         sections = [
@@ -286,8 +365,8 @@ class LabSoftwareApp(tk.Tk):
                 nav_wrap,
                 text=sec_title,
                 font=("Segoe UI", 8, "bold"),
-                bg=COLORS["navy_deep"],
-                fg="#648B9F",
+                bg=COLORS["sidebar_bg"],
+                fg=COLORS["text_soft"],
                 padx=10,
             ).pack(anchor="w", pady=(8, 3))
             for key, label, icon_file in items:
@@ -298,10 +377,10 @@ class LabSoftwareApp(tk.Tk):
                     image=ic,
                     compound="left" if ic else "none",
                     anchor="w",
-                    bg=COLORS["navy_deep"],
-                    fg="#D8E8F0",
+                    bg=COLORS["sidebar_bg"],
+                    fg=COLORS["text_dark"],
                     activebackground=COLORS["sidebar_active"],
-                    activeforeground="#FFFFFF",
+                    activeforeground=COLORS["navy"],
                     font=("Segoe UI", 10, "bold"),
                     relief="flat",
                     bd=0,
@@ -311,33 +390,33 @@ class LabSoftwareApp(tk.Tk):
                     command=lambda k=key: self.switch_page(k),
                 )
                 btn.pack(fill="x", pady=2)
-                btn.bind("<Enter>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["navy_mid"]) if self.active_page_key != k else None)
-                btn.bind("<Leave>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["navy_deep"]) if self.active_page_key != k else None)
+                btn.bind("<Enter>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["sidebar_hover"]) if self.active_page_key != k else None)
+                btn.bind("<Leave>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["sidebar_bg"]) if self.active_page_key != k else None)
                 self.nav_buttons[key] = btn
 
-        # Bottom Profile Badge
-        footer = tk.Frame(self.sidebar, bg="#05141E", padx=14, pady=12)
-        footer.pack(side="bottom", fill="x")
+        # Bottom Profile Badge (Clean Hospital Ice Card)
+        footer = tk.Frame(self.sidebar, bg="#F4F8FD", padx=14, pady=12, highlightbackground=COLORS["border"], highlightthickness=1)
+        footer.pack(side="bottom", fill="x", padx=10, pady=10)
 
-        prow = tk.Frame(footer, bg="#05141E")
+        prow = tk.Frame(footer, bg="#F4F8FD")
         prow.pack(fill="x", pady=(0, 8))
-        initials = "".join([p[0].upper() for p in self.current_user["full_name"].split()[:2]]) or "LB"
-        av = tk.Canvas(prow, width=36, height=36, bg="#05141E", highlightthickness=0)
+        initials = "".join([p[0].upper() for p in self.current_user["full_name"].split()[:2]]) or "DR"
+        av = tk.Canvas(prow, width=36, height=36, bg="#F4F8FD", highlightthickness=0)
         av.pack(side="left", padx=(0, 10))
-        av.create_oval(2, 2, 34, 34, fill="#0E7490", outline="#22D3EE", width=2)
+        av.create_oval(2, 2, 34, 34, fill=COLORS["navy"], outline=COLORS["teal"], width=2)
         av.create_text(18, 18, text=initials, font=("Segoe UI", 10, "bold"), fill="#FFFFFF")
-        av.create_oval(25, 25, 34, 34, fill="#10B981", outline="#05141E", width=2)
+        av.create_oval(25, 25, 34, 34, fill=COLORS["green"], outline="#F4F8FD", width=2)
 
-        ptxt = tk.Frame(prow, bg="#05141E")
+        ptxt = tk.Frame(prow, bg="#F4F8FD")
         ptxt.pack(side="left", fill="x")
-        tk.Label(ptxt, text=self.current_user["full_name"], font=("Segoe UI", 9, "bold"), bg="#05141E", fg="#FFFFFF").pack(anchor="w")
-        tk.Label(ptxt, text=f"{self.current_user['username']} | {self.current_user['role']}", font=("Segoe UI", 8), bg="#05141E", fg="#7DD3FC").pack(anchor="w")
+        tk.Label(ptxt, text=self.current_user["full_name"], font=("Segoe UI", 9, "bold"), bg="#F4F8FD", fg=COLORS["text_dark"]).pack(anchor="w")
+        tk.Label(ptxt, text=f"{self.current_user['username']} | {self.current_user['role']}", font=("Segoe UI", 8), bg="#F4F8FD", fg=COLORS["teal"]).pack(anchor="w")
 
         HoverButton(
             footer,
             text="Sign Out",
             command=self.logout,
-            bg="#B91C1C",
+            bg="#EF4444",
             hover_bg="#DC2626",
             font=("Segoe UI", 9, "bold"),
             pady=6,
@@ -351,14 +430,13 @@ class LabSoftwareApp(tk.Tk):
 
         left = tk.Frame(topbar, bg="#FFFFFF", padx=18)
         left.pack(side="left", fill="y")
-        self.lbl_page_title = AnimatedTextLabel(left, text="Executive Dashboard", font=("Segoe UI", 14, "bold"), bg="#FFFFFF", fg=COLORS["navy"])
+        self.lbl_page_title = AnimatedTextLabel(left, text="Hospital Clinical Dashboard", font=("Segoe UI", 14, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"])
         self.lbl_page_title.pack(side="left", pady=16)
 
-        # Live continuous ECG indicator right beside title
-        pulse_box = tk.Frame(left, bg="#F0F9FF", padx=8, pady=4, highlightbackground="#BAE6FD", highlightthickness=1)
+        pulse_box = tk.Frame(left, bg="#ECFDF5", padx=8, pady=4, highlightbackground="#A7F3D0", highlightthickness=1)
         pulse_box.pack(side="left", padx=14, pady=12)
-        LivePulseCanvas(pulse_box, width=82, height=24, bg="#F0F9FF", line_color="#0E7490").pack(side="left")
-        tk.Label(pulse_box, text="LIVE", font=("Consolas", 8, "bold"), bg="#F0F9FF", fg="#0E7490", padx=4).pack(side="left")
+        LivePulseCanvas(pulse_box, width=82, height=24, bg="#ECFDF5", line_color=COLORS["teal"]).pack(side="left")
+        tk.Label(pulse_box, text="ACTIVE", font=("Consolas", 8, "bold"), bg="#ECFDF5", fg=COLORS["green"], padx=4).pack(side="left")
 
         right = tk.Frame(topbar, bg="#FFFFFF", padx=16)
         right.pack(side="right", fill="y")
@@ -368,7 +446,7 @@ class LabSoftwareApp(tk.Tk):
             text="+ New Booking",
             command=lambda: self.switch_page("booking"),
             bg=COLORS["navy"],
-            hover_bg=COLORS["navy_mid"],
+            hover_bg=COLORS["navy_deep"],
             font=("Segoe UI", 9, "bold"),
             padx=14,
             pady=7,
@@ -407,21 +485,20 @@ class LabSoftwareApp(tk.Tk):
         )
         self.btn_alerts.pack(side="right", padx=(0, 4), pady=14)
 
-        # Global Search (Ctrl+K)
-        srch_box = tk.Frame(right, bg="#F1F5F9", padx=8, pady=3, highlightbackground=COLORS["border"], highlightthickness=1)
+        srch_box = tk.Frame(right, bg="#F8FAFC", padx=8, pady=3, highlightbackground=COLORS["border"], highlightthickness=1)
         srch_box.pack(side="right", padx=10, pady=14)
         ic_s = load_icon("icon_search.png", self._icons)
         if ic_s:
-            tk.Label(srch_box, image=ic_s, bg="#F1F5F9").pack(side="left", padx=(0, 4))
+            tk.Label(srch_box, image=ic_s, bg="#F8FAFC").pack(side="left", padx=(0, 4))
         self.var_global_q = tk.StringVar()
-        ent_gs = tk.Entry(srch_box, textvariable=self.var_global_q, width=22, font=("Segoe UI", 9), bg="#F1F5F9", fg=COLORS["text_dark"], relief="flat", bd=0)
+        ent_gs = tk.Entry(srch_box, textvariable=self.var_global_q, width=22, font=("Segoe UI", 9), bg="#F8FAFC", fg=COLORS["text_dark"], relief="flat", bd=0)
         ent_gs.pack(side="left", ipady=3)
         ent_gs.bind("<Return>", lambda _e: self.open_global_search(self.var_global_q.get()))
         tk.Button(
             srch_box,
             text="Ctrl+K",
-            bg="#FFFFFF",
-            fg=COLORS["text_soft"],
+            bg="#EFF6FF",
+            fg=COLORS["navy"],
             font=("Consolas", 8, "bold"),
             relief="flat",
             padx=6,
@@ -471,12 +548,12 @@ class LabSoftwareApp(tk.Tk):
 
         for k, btn in self.nav_buttons.items():
             if k == key:
-                btn.configure(bg=COLORS["sidebar_active"], fg="#FFFFFF")
+                btn.configure(bg=COLORS["sidebar_active"], fg=COLORS["navy"])
             else:
-                btn.configure(bg=COLORS["navy_deep"], fg="#D8E8F0")
+                btn.configure(bg=COLORS["sidebar_bg"], fg=COLORS["text_dark"])
 
         titles = {
-            "dashboard": "Executive Clinical Dashboard",
+            "dashboard": "Hospital Clinical Dashboard",
             "booking": "Patient Booking & 80mm Thermal Receipt",
             "results": "Diagnostic Result Entry & A4 PDF Report",
             "patients": "Patients Directory & Pending Dues Collector",
@@ -515,6 +592,7 @@ class LabSoftwareApp(tk.Tk):
         self.sound.play("notify")
         alerts = get_notifications()
         win = tk.Toplevel(self)
+        apply_window_icon(win, "app_icon.ico")
         win.title("Clinical Alerts & Pending Actions")
         win.geometry("620x420")
         win.configure(bg=COLORS["bg_canvas"])
@@ -523,7 +601,7 @@ class LabSoftwareApp(tk.Tk):
         hdr = tk.Frame(win, bg=COLORS["navy_deep"], padx=16, pady=12)
         hdr.pack(fill="x")
         tk.Label(hdr, text=f"Clinical Alerts Center ({len(alerts)})", font=("Segoe UI", 12, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
-        tk.Label(hdr, text="Double-click any alert to open the corresponding screen.", font=("Segoe UI", 9), bg=COLORS["navy_deep"], fg="#67E8F9").pack(anchor="w")
+        tk.Label(hdr, text="Double-click any alert to open the corresponding screen.", font=("Segoe UI", 9), bg=COLORS["navy_deep"], fg="#BFDBFE").pack(anchor="w")
 
         tree = ttk.Treeview(win, columns=("level", "title", "detail", "page", "oid"), show="headings", height=12)
         for c, w, lbl in [("level", 80, "PRIORITY"), ("title", 260, "ALERT"), ("detail", 240, "DETAIL"), ("page", 0, ""), ("oid", 0, "")]:
@@ -552,11 +630,12 @@ class LabSoftwareApp(tk.Tk):
                 self.switch_page("patients")
 
         tree.bind("<Double-1>", on_open)
-        HoverButton(win, text="Open Selected Alert", command=on_open, bg=COLORS["teal"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(pady=(0, 12))
+        HoverButton(win, text="Open Selected Alert", command=on_open, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).pack(pady=(0, 12))
 
     def open_global_search(self, initial_q=""):
         self.sound.play("click")
         win = tk.Toplevel(self)
+        apply_window_icon(win, "app_icon.ico")
         win.title("Quick Global Search (Patients, Lab IDs, Doctors, Tests)")
         win.geometry("700x460")
         win.configure(bg=COLORS["bg_canvas"])
@@ -611,18 +690,17 @@ class LabSoftwareApp(tk.Tk):
                 self.switch_page("tests")
 
         tree.bind("<Double-1>", jump)
-        HoverButton(win, text="Jump to Selected Item", command=jump, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(pady=(0, 12))
+        HoverButton(win, text="Jump to Selected Item", command=jump, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).pack(pady=(0, 12))
 
     def logout(self):
         self.sound.play("click")
         self.destroy()
         LoginWindow(sound=self.sound).mainloop()
 
-    # ---------------- TAB 0: EXECUTIVE DASHBOARD ----------------
+    # ---------------- TAB 0: HOSPITAL EXECUTIVE DASHBOARD ----------------
     def build_dashboard_tab(self):
         tab = self.pages["dashboard"]
 
-        # Left main column + Right Calendar/Activity Rail (matching Screenshot 4!)
         dash_main = tk.Frame(tab, bg=COLORS["bg_canvas"])
         dash_main.pack(side="left", fill="both", expand=True, padx=(0, 12))
 
@@ -630,20 +708,20 @@ class LabSoftwareApp(tk.Tk):
         dash_rail.pack(side="right", fill="y")
         dash_rail.pack_propagate(False)
 
-        # Row 1: 4 Dark Glowing Hero Cards
+        # Row 1: 4 Bright Hospital KPI Cards
         hero_row = tk.Frame(dash_main, bg=COLORS["bg_canvas"])
         hero_row.pack(fill="x", pady=(0, 12))
 
-        self.hero_billing = HeroGlowCard(hero_row, title="Total Net Billing", accent="#22D3EE", has_ring=True, height=120)
+        self.hero_billing = HeroGlowCard(hero_row, title="Total Net Billing", accent=COLORS["navy"], has_ring=True, height=118)
         self.hero_billing.pack(side="left", fill="both", expand=True, padx=(0, 8))
 
-        self.hero_patients = HeroGlowCard(hero_row, title="Patients & Orders", accent="#10B981", has_ring=False, height=120)
+        self.hero_patients = HeroGlowCard(hero_row, title="Patients & Orders", accent=COLORS["teal"], has_ring=False, height=118)
         self.hero_patients.pack(side="left", fill="both", expand=True, padx=4)
 
-        self.hero_collected = HeroGlowCard(hero_row, title="Cash Collected", accent="#38BDF8", has_ring=False, height=120)
+        self.hero_collected = HeroGlowCard(hero_row, title="Cash Collected", accent=COLORS["green"], has_ring=False, height=118)
         self.hero_collected.pack(side="left", fill="both", expand=True, padx=4)
 
-        self.hero_delivered = HeroGlowCard(hero_row, title="Results Delivered", accent="#F59E0B", has_ring=False, height=120)
+        self.hero_delivered = HeroGlowCard(hero_row, title="Results Delivered", accent=COLORS["purple"], has_ring=False, height=118)
         self.hero_delivered.pack(side="left", fill="both", expand=True, padx=(8, 0))
 
         # Row 2: Live Moving-Average Spline Chart + Capsule Test Distribution
@@ -652,9 +730,9 @@ class LabSoftwareApp(tk.Tk):
 
         rev_card = GlassCard(
             charts_row,
-            title="Live Revenue & Moving Average Wave",
-            subtitle="Animated spline area trend with rolling moving average & hover inspection",
-            accent=COLORS["cyan"],
+            title="Hospital Revenue & Moving Average Wave",
+            subtitle="Animated spline curve with rolling moving average & hover inspection",
+            accent=COLORS["navy"],
             padx=14,
             pady=10,
         )
@@ -666,7 +744,7 @@ class LabSoftwareApp(tk.Tk):
             charts_row,
             title="Test Distribution",
             subtitle="Department volume",
-            accent=COLORS["green"],
+            accent=COLORS["teal"],
             padx=12,
             pady=10,
         )
@@ -678,12 +756,12 @@ class LabSoftwareApp(tk.Tk):
         bottom_row = tk.Frame(dash_main, bg=COLORS["bg_canvas"])
         bottom_row.pack(fill="both", expand=True)
 
-        donut_card = GlassCard(bottom_row, title="Clinical Status Mix", accent=COLORS["navy"], padx=12, pady=10)
+        donut_card = GlassCard(bottom_row, title="Clinical Status Mix", accent=COLORS["green"], padx=12, pady=10)
         donut_card.pack(side="left", fill="y", padx=(0, 10))
         self.cv_donut = DonutStatCanvas(donut_card, width=290, height=165)
         self.cv_donut.pack(fill="both", expand=True)
 
-        recent_card = GlassCard(bottom_row, title="Recent Laboratory Orders (Double-Click for Results)", padx=12, pady=10)
+        recent_card = GlassCard(bottom_row, title="Recent Laboratory Orders (Double-Click for Results)", accent=COLORS["navy"], padx=12, pady=10)
         recent_card.pack(side="right", fill="both", expand=True)
         cols = ("id", "lab_no", "date", "patient", "ref", "net", "status")
         self.tree_dash_recent = ttk.Treeview(recent_card, columns=cols, show="headings", height=6)
@@ -702,7 +780,7 @@ class LabSoftwareApp(tk.Tk):
         self.tree_dash_recent.bind("<Double-1>", lambda _e: self._open_recent_order())
 
         # Right Rail: Mini Calendar + Top Referring Doctors + Live Activity Feed
-        cal_card = GlassCard(dash_rail, title="Diagnostic Calendar", subtitle="Click a date to filter orders", accent=COLORS["cyan"], padx=12, pady=10)
+        cal_card = GlassCard(dash_rail, title="Diagnostic Calendar", subtitle="Click a date to check orders", accent=COLORS["navy"], padx=12, pady=10)
         cal_card.pack(fill="x", pady=(0, 10))
         self.cal_widget = MiniCalendarWidget(cal_card, on_select_date=self._on_calendar_date_click)
         self.cal_widget.pack(fill="x")
@@ -721,7 +799,6 @@ class LabSoftwareApp(tk.Tk):
         self.sound.play("click")
         self.var_hist_search.set("")
         self.switch_page("history")
-        # Highlight orders matching date in search if any exist, otherwise show info
         conn = get_conn()
         cnt = conn.execute("SELECT COUNT(*) AS c FROM lab_orders WHERE reporting_date = ? OR collection_date = ?", (date_str, date_str)).fetchone()["c"]
         conn.close()
@@ -741,7 +818,7 @@ class LabSoftwareApp(tk.Tk):
         self.hero_billing.set_data(
             m["net_billing"],
             prefix="Rs. ",
-            subtitle=f"Target: Rs. {m['monthly_target']:,.0f}",
+            subtitle=f"Goal: Rs. {m['monthly_target']:,.0f}",
             badge_text=f"{m['target_pct']}% GOAL",
             ring_pct=m["target_pct"],
         )
@@ -790,17 +867,17 @@ class LabSoftwareApp(tk.Tk):
         for w in self.frm_top_docs.winfo_children():
             w.destroy()
         for idx, td in enumerate(m["top_doctors"][:4], start=1):
-            row = tk.Frame(self.frm_top_docs, bg="#F8FBFE", pady=4, padx=6)
+            row = tk.Frame(self.frm_top_docs, bg="#F4F8FD", pady=4, padx=6)
             row.pack(fill="x", pady=2)
-            tk.Label(row, text=f"{idx}. {td['name'][:20]}", font=("Segoe UI", 8, "bold"), bg="#F8FBFE", fg=COLORS["navy"]).pack(side="left")
-            tk.Label(row, text=f"{td['count']} | Rs. {td['revenue']:,.0f}", font=("Consolas", 8, "bold"), bg="#F8FBFE", fg=COLORS["teal"]).pack(side="right")
+            tk.Label(row, text=f"{idx}. {td['name'][:20]}", font=("Segoe UI", 8, "bold"), bg="#F4F8FD", fg=COLORS["text_dark"]).pack(side="left")
+            tk.Label(row, text=f"{td['count']} | Rs. {td['revenue']:,.0f}", font=("Consolas", 8, "bold"), bg="#F4F8FD", fg=COLORS["navy"]).pack(side="right")
 
         for w in self.frm_activity.winfo_children():
             w.destroy()
         for act in m["activities"][:5]:
             arow = tk.Frame(self.frm_activity, bg="#FFFFFF", pady=3)
             arow.pack(fill="x", pady=1)
-            dot_col = COLORS["green"] if act["action_type"] in ("result", "payment") else (COLORS["cyan"] if act["action_type"] == "booking" else COLORS["purple"])
+            dot_col = COLORS["green"] if act["action_type"] in ("result", "payment") else (COLORS["navy"] if act["action_type"] == "booking" else COLORS["purple"])
             tk.Label(arow, text="●", font=("Segoe UI", 9), bg="#FFFFFF", fg=dot_col).pack(side="left", padx=(0, 6))
             txtf = tk.Frame(arow, bg="#FFFFFF")
             txtf.pack(side="left", fill="x", expand=True)
@@ -811,7 +888,7 @@ class LabSoftwareApp(tk.Tk):
     def build_booking_tab(self):
         tab = self.pages["booking"]
 
-        left = GlassCard(tab, title="Patient Intake & Specimen", subtitle="Enter patient demographics & referring doctor", accent=COLORS["cyan"], padx=16, pady=14)
+        left = GlassCard(tab, title="Patient Intake & Specimen", subtitle="Enter patient demographics & referring doctor", accent=COLORS["navy"], padx=16, pady=14)
         left.pack(side="left", fill="y", padx=(0, 12))
 
         today_str = datetime.now().strftime("%d-%m-%Y")
@@ -868,7 +945,7 @@ class LabSoftwareApp(tk.Tk):
         right = tk.Frame(tab, bg=COLORS["bg_canvas"])
         right.pack(side="right", fill="both", expand=True)
 
-        top_r = GlassCard(right, title="Select Diagnostic Tests (Double-Click to Add)", padx=14, pady=12)
+        top_r = GlassCard(right, title="Select Diagnostic Tests (Double-Click to Add)", accent=COLORS["teal"], padx=14, pady=12)
         top_r.pack(fill="both", expand=True)
 
         search_row = tk.Frame(top_r, bg=COLORS["card_bg"])
@@ -877,7 +954,7 @@ class LabSoftwareApp(tk.Tk):
         self.var_test_search = tk.StringVar()
         self.var_test_search.trace_add("write", lambda *_a: self.filter_booking_tests())
         ttk.Entry(search_row, textvariable=self.var_test_search, width=36).pack(side="left")
-        HoverButton(search_row, text="+ Add Selected", command=self.add_test_to_order, bg=COLORS["teal"], hover_bg="#0369A1", pady=5, sound=self.sound).pack(side="right")
+        HoverButton(search_row, text="+ Add Selected", command=self.add_test_to_order, bg=COLORS["teal"], hover_bg="#0F766E", pady=5, sound=self.sound).pack(side="right")
 
         self.tree_avail_tests = ttk.Treeview(top_r, columns=("id", "code", "name", "cat", "fee"), show="headings", height=7)
         for col, w in [("id", 40), ("code", 100), ("name", 260), ("cat", 130), ("fee", 80)]:
@@ -904,7 +981,7 @@ class LabSoftwareApp(tk.Tk):
         ent_item_fee = ttk.Entry(edit_fee_row, textvariable=self.var_item_fee, width=10)
         ent_item_fee.pack(side="left", padx=4)
         ent_item_fee.bind("<Return>", lambda _e: self.update_chosen_test_fee())
-        HoverButton(edit_fee_row, text="Update Rate", command=self.update_chosen_test_fee, bg=COLORS["navy_mid"], hover_bg=COLORS["navy"], font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="left", padx=4)
+        HoverButton(edit_fee_row, text="Update Rate", command=self.update_chosen_test_fee, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="left", padx=4)
 
         bill = GlassCard(right, title="Billing, Discount & Save", accent=COLORS["green"], padx=14, pady=12)
         bill.pack(fill="x", pady=(10, 0))
@@ -947,14 +1024,15 @@ class LabSoftwareApp(tk.Tk):
 
         btn_row = tk.Frame(bill, bg=COLORS["card_bg"])
         btn_row.pack(fill="x", pady=(10, 0))
-        HoverButton(btn_row, text="Save & Enter Results ->", command=lambda: self.save_order(open_results=True), bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="right", padx=(8, 0))
-        HoverButton(btn_row, text="Save & Print Receipt", command=lambda: self.save_order(print_slip=True), bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="right")
+        HoverButton(btn_row, text="Save & Enter Results ->", command=lambda: self.save_order(open_results=True), bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).pack(side="right", padx=(8, 0))
+        HoverButton(btn_row, text="Save & Print Receipt", command=lambda: self.save_order(print_slip=True), bg=COLORS["teal"], hover_bg="#0F766E", sound=self.sound).pack(side="right")
 
         self.filter_booking_tests()
 
     def open_quick_add_doctor_modal(self):
         self.sound.play("click")
         win = tk.Toplevel(self)
+        apply_window_icon(win, "app_icon.ico")
         win.title("Quick Add Referring Doctor")
         win.geometry("420x360")
         win.configure(bg="#FFFFFF")
@@ -996,7 +1074,7 @@ class LabSoftwareApp(tk.Tk):
                 self.sound.play("error")
                 messagebox.showerror("Error", str(ex), parent=win)
 
-        HoverButton(frm, text="Save & Select Doctor", command=save_q, bg=COLORS["teal"], hover_bg=COLORS["navy_mid"], sound=self.sound).grid(row=7, column=1, sticky="e", pady=12)
+        HoverButton(frm, text="Save & Select Doctor", command=save_q, bg=COLORS["teal"], hover_bg="#0F766E", sound=self.sound).grid(row=7, column=1, sticky="e", pady=12)
 
     def reload_doctors(self):
         conn = get_conn()
@@ -1160,7 +1238,7 @@ class LabSoftwareApp(tk.Tk):
     def build_results_tab(self):
         tab = self.pages["results"]
 
-        top_card = GlassCard(tab, accent=COLORS["cyan"], padx=16, pady=12)
+        top_card = GlassCard(tab, accent=COLORS["navy"], padx=16, pady=12)
         top_card.pack(fill="x", pady=(0, 10))
         top = tk.Frame(top_card, bg=COLORS["card_bg"])
         top.pack(fill="x")
@@ -1170,13 +1248,13 @@ class LabSoftwareApp(tk.Tk):
             text="Select a patient from 'Reports History' or book a new patient.",
             font=("Segoe UI", 11, "bold"),
             bg=COLORS["card_bg"],
-            fg=COLORS["navy"],
+            fg=COLORS["text_dark"],
         )
         self.lbl_res_header.pack(side="left")
 
-        HoverButton(top, text="Save & Generate PDF Report", command=self.save_and_print_report, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="right", padx=(8, 0))
-        HoverButton(top, text="Save Results Only", command=self.save_results_only, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="right", padx=(8, 0))
-        HoverButton(top, text="Copy WhatsApp Summary", command=self.copy_whatsapp_summary, bg="#16A34A", hover_bg="#15803D", sound=self.sound).pack(side="right")
+        HoverButton(top, text="Save & Generate PDF Report", command=self.save_and_print_report, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).pack(side="right", padx=(8, 0))
+        HoverButton(top, text="Save Results Only", command=self.save_results_only, bg=COLORS["teal"], hover_bg="#0F766E", sound=self.sound).pack(side="right", padx=(8, 0))
+        HoverButton(top, text="Copy WhatsApp Summary", command=self.copy_whatsapp_summary, bg="#059669", hover_bg="#047857", sound=self.sound).pack(side="right")
 
         self.lbl_res_progress = tk.Label(top_card, text="Entry Progress: 0 / 0 parameters filled", font=("Consolas", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["teal"])
         self.lbl_res_progress.pack(anchor="w", pady=(8, 0))
@@ -1225,7 +1303,7 @@ class LabSoftwareApp(tk.Tk):
 
         headers = ["Parameter", "Result Value", "Unit", "Normal Range", "Flag"]
         for c, h in enumerate(headers):
-            tk.Label(self.res_form_frame, text=h, font=("Segoe UI", 9, "bold"), bg="#E6EFF6", fg=COLORS["navy"], padx=10, pady=7).grid(row=0, column=c, padx=4, pady=4, sticky="ew")
+            tk.Label(self.res_form_frame, text=h, font=("Segoe UI", 9, "bold"), bg="#EAF2FB", fg=COLORS["navy_deep"], padx=10, pady=7).grid(row=0, column=c, padx=4, pady=4, sticky="ew")
 
         grid_row = 1
         last_test_id = None
@@ -1238,8 +1316,8 @@ class LabSoftwareApp(tk.Tk):
                     self.res_form_frame,
                     text=f"  {r['test_name']}",
                     font=("Segoe UI", 10, "bold"),
-                    bg="#E0F7FA",
-                    fg=COLORS["navy"],
+                    bg="#EFF6FF",
+                    fg=COLORS["navy_deep"],
                     anchor="w",
                     pady=6,
                 ).grid(row=grid_row, column=0, columnspan=5, padx=4, pady=(10, 4), sticky="ew")
@@ -1358,9 +1436,9 @@ class LabSoftwareApp(tk.Tk):
         ttk.Entry(bar, textvariable=self.var_pat_search, width=28).pack(side="left", padx=8)
         ttk.Checkbutton(bar, text="Show Pending Dues Only", variable=self.var_pat_dues_only, command=self.refresh_patients_table).pack(side="left", padx=8)
 
-        HoverButton(bar, text="Collect Due Payment", command=self.open_collect_payment_for_patient, bg="#16A34A", hover_bg="#15803D", sound=self.sound).pack(side="right", padx=(6, 0))
-        HoverButton(bar, text="Open Latest Results", command=self.open_selected_patient_order, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="right", padx=(6, 0))
-        HoverButton(bar, text="Re-Book Patient", command=self.rebook_selected_patient, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="right")
+        HoverButton(bar, text="Collect Due Payment", command=self.open_collect_payment_for_patient, bg="#059669", hover_bg="#047857", sound=self.sound).pack(side="right", padx=(6, 0))
+        HoverButton(bar, text="Open Latest Results", command=self.open_selected_patient_order, bg=COLORS["teal"], hover_bg="#0F766E", sound=self.sound).pack(side="right", padx=(6, 0))
+        HoverButton(bar, text="Re-Book Patient", command=self.rebook_selected_patient, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).pack(side="right")
 
         tbl_card = GlassCard(tab, padx=12, pady=12)
         tbl_card.pack(fill="both", expand=True)
@@ -1450,6 +1528,7 @@ class LabSoftwareApp(tk.Tk):
         due = max(0.0, net - paid)
 
         win = tk.Toplevel(self)
+        apply_window_icon(win, "app_icon.ico")
         win.title(f"Collect Payment - {o['lab_no']}")
         win.geometry("400x300")
         win.configure(bg="#FFFFFF")
@@ -1458,7 +1537,7 @@ class LabSoftwareApp(tk.Tk):
         hdr = tk.Frame(win, bg=COLORS["navy_deep"], padx=16, pady=10)
         hdr.pack(fill="x")
         tk.Label(hdr, text=f"Payment Collection: {o['patient_name']}", font=("Segoe UI", 11, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
-        tk.Label(hdr, text=f"Lab ID: {o['lab_no']} | Net: Rs. {net:,.0f} | Current Due: Rs. {due:,.0f}", font=("Segoe UI", 8), bg=COLORS["navy_deep"], fg="#67E8F9").pack(anchor="w")
+        tk.Label(hdr, text=f"Lab ID: {o['lab_no']} | Net: Rs. {net:,.0f} | Current Due: Rs. {due:,.0f}", font=("Segoe UI", 8), bg=COLORS["navy_deep"], fg="#BFDBFE").pack(anchor="w")
 
         frm = tk.Frame(win, bg="#FFFFFF", padx=18, pady=16)
         frm.pack(fill="both", expand=True)
@@ -1487,7 +1566,7 @@ class LabSoftwareApp(tk.Tk):
                 self.sound.play("error")
                 messagebox.showerror("Error", str(ex), parent=win)
 
-        HoverButton(frm, text="Save Payment", command=save_pay, bg="#16A34A", hover_bg="#15803D", sound=self.sound).grid(row=4, column=1, sticky="e", pady=14)
+        HoverButton(frm, text="Save Payment", command=save_pay, bg="#059669", hover_bg="#047857", sound=self.sound).grid(row=4, column=1, sticky="e", pady=14)
 
     # ---------------- TAB 4: HISTORY & CASH ----------------
     def build_history_tab(self):
@@ -1503,14 +1582,14 @@ class LabSoftwareApp(tk.Tk):
         tk.Label(top, text="Search (Name / Lab ID / Doctor):", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).pack(side="left")
         ttk.Entry(top, textvariable=self.var_hist_search, width=25).pack(side="left", padx=8)
 
-        HoverButton(top, text="Open / Edit Results", command=self.open_selected_history, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="left", padx=3)
-        HoverButton(top, text="Print PDF Report", command=self.print_selected_history, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="left", padx=3)
-        HoverButton(top, text="80mm Receipt", command=self.print_selected_receipt, bg="#0F766E", hover_bg="#115E59", sound=self.sound).pack(side="left", padx=3)
-        HoverButton(top, text="Collect Due", command=self.collect_selected_history_due, bg="#16A34A", hover_bg="#15803D", sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="Open / Edit Results", command=self.open_selected_history, bg=COLORS["teal"], hover_bg="#0F766E", sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="Print PDF Report", command=self.print_selected_history, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="80mm Receipt", command=self.print_selected_receipt, bg="#0284C7", hover_bg="#0369A1", sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="Collect Due", command=self.collect_selected_history_due, bg="#059669", hover_bg="#047857", sound=self.sound).pack(side="left", padx=3)
         HoverButton(top, text="Export CSV", command=self.export_history_csv, bg="#475569", hover_bg="#334155", sound=self.sound).pack(side="right", padx=(4, 0))
-        HoverButton(top, text="Backup DB", command=self.do_backup, bg="#1E293B", hover_bg="#0F172A", sound=self.sound).pack(side="right")
+        HoverButton(top, text="Backup DB", command=self.do_backup, bg=COLORS["navy_deep"], hover_bg="#0B3B66", sound=self.sound).pack(side="right")
 
-        self.lbl_cash_summary = tk.Label(top_card, text="", font=("Consolas", 10, "bold"), bg=COLORS["card_bg"], fg=COLORS["navy"])
+        self.lbl_cash_summary = tk.Label(top_card, text="", font=("Consolas", 10, "bold"), bg=COLORS["card_bg"], fg=COLORS["navy_deep"])
         self.lbl_cash_summary.pack(anchor="w", pady=(10, 0))
 
         tbl_card = GlassCard(tab, padx=12, pady=12)
@@ -1623,9 +1702,9 @@ class LabSoftwareApp(tk.Tk):
         self.tree_all_tests.pack(fill="both", expand=True)
         self.tree_all_tests.bind("<<TreeviewSelect>>", lambda _e: self.load_test_editor())
         if self.is_admin:
-            HoverButton(left, text="+ Create New Test", command=self.clear_test_editor, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(fill="x", pady=(8, 0))
+            HoverButton(left, text="+ Create New Test", command=self.clear_test_editor, bg=COLORS["teal"], hover_bg="#0F766E", sound=self.sound).pack(fill="x", pady=(8, 0))
 
-        right = GlassCard(tab, title="Test & Parameters Builder", padx=16, pady=14)
+        right = GlassCard(tab, title="Test & Parameters Builder", accent=COLORS["navy"], padx=16, pady=14)
         right.pack(side="right", fill="both", expand=True)
         self.edit_test_id = None
         self.var_tcode = tk.StringVar()
@@ -1646,7 +1725,7 @@ class LabSoftwareApp(tk.Tk):
             tk.Label(form, text=l, font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).grid(row=idx, column=0, sticky="w", pady=4)
             ttk.Entry(form, textvariable=v, width=48).grid(row=idx, column=1, pady=4, padx=8)
 
-        tk.Label(right, text="Test Parameters (Parameter | Unit | Normal Range | Min | Max):", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["navy"]).pack(anchor="w", pady=(12, 4))
+        tk.Label(right, text="Test Parameters (Parameter | Unit | Normal Range | Min | Max):", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["navy_deep"]).pack(anchor="w", pady=(12, 4))
         self.tree_params = ttk.Treeview(right, columns=("param", "unit", "range", "min", "max"), show="headings", height=8)
         for c, w in [("param", 180), ("unit", 80), ("range", 240), ("min", 60), ("max", 60)]:
             self.tree_params.heading(c, text=c.upper())
@@ -1664,9 +1743,9 @@ class LabSoftwareApp(tk.Tk):
             for lbl, var, w in [("Param:", self.vp_name, 16), ("Unit:", self.vp_unit, 8), ("Normal Range:", self.vp_range, 22), ("Min:", self.vp_min, 6), ("Max:", self.vp_max, 6)]:
                 tk.Label(p_add, text=lbl, bg=COLORS["card_bg"], font=("Segoe UI", 8, "bold")).pack(side="left", padx=2)
                 ttk.Entry(p_add, textvariable=var, width=w).pack(side="left", padx=2)
-            HoverButton(p_add, text="+ Add", command=self.add_param_row, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="left", padx=4)
+            HoverButton(p_add, text="+ Add", command=self.add_param_row, bg=COLORS["teal"], hover_bg="#0F766E", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="left", padx=4)
             HoverButton(p_add, text="- Del", command=self.del_param_row, bg="#DC2626", hover_bg="#B91C1C", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="left", padx=2)
-            HoverButton(right, text="SAVE TEST TO DATABASE", command=self.save_test_definition, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(anchor="e", pady=10)
+            HoverButton(right, text="SAVE TEST TO DATABASE", command=self.save_test_definition, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).pack(anchor="e", pady=10)
         else:
             tk.Label(right, text="Note: Sirf Admin naye tests ya rates edit kar sakta hai.", fg="#DC2626", bg=COLORS["card_bg"]).pack(anchor="w", pady=10)
         self.reload_test_catalog_tree()
@@ -1777,7 +1856,7 @@ class LabSoftwareApp(tk.Tk):
     def build_doctors_tab(self):
         tab = self.pages["doctors"]
 
-        left = GlassCard(tab, title="Doctors & Professionals Directory", subtitle="Search, filter & click any doctor to open full profile", accent=COLORS["cyan"], padx=12, pady=12)
+        left = GlassCard(tab, title="Doctors & Professionals Directory", subtitle="Search, filter & click any doctor to open full profile", accent=COLORS["navy"], padx=12, pady=12)
         left.pack(side="left", fill="both", expand=True, padx=(0, 12))
 
         fbar = tk.Frame(left, bg=COLORS["card_bg"])
@@ -1790,7 +1869,7 @@ class LabSoftwareApp(tk.Tk):
         cmb_st.pack(side="left")
         cmb_st.bind("<<ComboboxSelected>>", lambda _e: self.refresh_doctors_table())
 
-        HoverButton(fbar, text="+ New Doctor", command=self.clear_doctor_form, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="right")
+        HoverButton(fbar, text="+ New Doctor", command=self.clear_doctor_form, bg=COLORS["teal"], hover_bg="#0F766E", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="right")
 
         cols = ("id", "name", "specialty", "clinic", "refs", "billed", "comm", "status")
         self.tree_doctors = ttk.Treeview(left, columns=cols, show="headings", height=16)
@@ -1811,15 +1890,14 @@ class LabSoftwareApp(tk.Tk):
 
         bot = tk.Frame(left, bg=COLORS["card_bg"], pady=6)
         bot.pack(fill="x")
-        HoverButton(bot, text="Export Doctors CSV", command=self.export_doctors_csv, bg="#334155", hover_bg="#1E293B", font=("Segoe UI", 8, "bold"), pady=4, sound=self.sound).pack(side="left")
+        HoverButton(bot, text="Export Doctors CSV", command=self.export_doctors_csv, bg="#475569", hover_bg="#334155", font=("Segoe UI", 8, "bold"), pady=4, sound=self.sound).pack(side="left")
         HoverButton(bot, text="Delete Selected", command=self.delete_doctor_item, bg="#DC2626", hover_bg="#B91C1C", font=("Segoe UI", 8, "bold"), pady=4, sound=self.sound).pack(side="right")
 
-        # Right Column: Profile Analytics Card + Full Editor + Referred Orders
         right_col = tk.Frame(tab, bg=COLORS["bg_canvas"], width=480)
         right_col.pack(side="right", fill="y")
         right_col.pack_propagate(False)
 
-        self.doc_profile_hero = HeroGlowCard(right_col, title="Selected Doctor Profile & Commission", accent="#22D3EE", has_ring=False, height=112)
+        self.doc_profile_hero = HeroGlowCard(right_col, title="Selected Doctor Profile & Commission", accent=COLORS["teal"], has_ring=False, height=112)
         self.doc_profile_hero.pack(fill="x", pady=(0, 10))
         self.doc_profile_hero.set_data(0, prefix="Rs. ", subtitle="Select a doctor on the left to inspect referrals", badge_text="0 REFS")
 
@@ -1859,10 +1937,10 @@ class LabSoftwareApp(tk.Tk):
 
         ebtns = tk.Frame(eg, bg=COLORS["card_bg"])
         ebtns.grid(row=5, column=2, columnspan=2, sticky="e", pady=4)
-        HoverButton(ebtns, text="Save Doctor Profile", command=self.save_doctor_item, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], font=("Segoe UI", 8, "bold"), padx=12, pady=5, sound=self.sound).pack(side="right", padx=(6, 0))
+        HoverButton(ebtns, text="Save Doctor Profile", command=self.save_doctor_item, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], font=("Segoe UI", 8, "bold"), padx=12, pady=5, sound=self.sound).pack(side="right", padx=(6, 0))
         HoverButton(ebtns, text="Clear", command=self.clear_doctor_form, bg="#64748B", hover_bg="#475569", font=("Segoe UI", 8, "bold"), padx=10, pady=5, sound=self.sound).pack(side="right")
 
-        ref_card = GlassCard(right_col, title="Referred Patients History (Double-Click to Open)", padx=12, pady=10)
+        ref_card = GlassCard(right_col, title="Referred Patients History (Double-Click to Open)", accent=COLORS["green"], padx=12, pady=10)
         ref_card.pack(fill="both", expand=True)
         self.tree_doc_orders = ttk.Treeview(ref_card, columns=("id", "lab_no", "date", "patient", "net", "status"), show="headings", height=6)
         for c, w, lbl in [("id", 35, "ID"), ("lab_no", 70, "LAB"), ("date", 85, "DATE"), ("patient", 130, "PATIENT"), ("net", 70, "FEE"), ("status", 70, "STATUS")]:
@@ -2051,7 +2129,7 @@ class LabSoftwareApp(tk.Tk):
             tk.Label(frm, text=lbl, font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).grid(row=idx, column=0, sticky="w", pady=4)
             ttk.Entry(frm, textvariable=var, width=46).grid(row=idx, column=1, pady=4, padx=8)
 
-        HoverButton(frm, text="Browse...", command=self.browse_logo, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).grid(row=4, column=2, padx=4)
+        HoverButton(frm, text="Browse...", command=self.browse_logo, bg=COLORS["teal"], hover_bg="#0F766E", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).grid(row=4, column=2, padx=4)
         ttk.Checkbutton(frm, text="Print Digital Letterhead Header", variable=self.vs_show_hdr).grid(row=8, column=1, sticky="w", pady=6)
 
         signers = json.loads(s.get("signers_json") or "[]")
@@ -2069,20 +2147,19 @@ class LabSoftwareApp(tk.Tk):
             self.signer_vars.append((vn, vt))
 
         if self.is_admin:
-            HoverButton(frm, text="SAVE LAB SETTINGS", command=self.save_lab_settings, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).grid(row=13, column=1, sticky="e", pady=12)
+            HoverButton(frm, text="SAVE LAB SETTINGS", command=self.save_lab_settings, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], sound=self.sound).grid(row=13, column=1, sticky="e", pady=12)
         else:
             tk.Label(frm, text="Note: Sirf Admin lab settings change kar sakta hai.", fg="#DC2626", bg=COLORS["card_bg"]).grid(row=13, column=1, sticky="w", pady=12)
 
-        # Right Panel: Master System Health, Backup & Restore
         right = GlassCard(tab, title="Master Setup Health & Backup", subtitle="Verify database integrity, PDF engine & restore backups", accent=COLORS["green"], padx=16, pady=14)
         right.pack(side="right", fill="y")
-        self.txt_diag = tk.Text(right, width=40, height=18, font=("Consolas", 9), bg="#F8FBFE", fg=COLORS["text_dark"], relief="flat", padx=10, pady=10)
+        self.txt_diag = tk.Text(right, width=40, height=18, font=("Consolas", 9), bg="#F4F8FD", fg=COLORS["text_dark"], relief="flat", padx=10, pady=10)
         self.txt_diag.pack(fill="both", expand=True, pady=(0, 10))
 
         dbtn = tk.Frame(right, bg=COLORS["card_bg"])
         dbtn.pack(fill="x")
-        HoverButton(dbtn, text="Run Diagnostics", command=self.run_master_diagnostics, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x", pady=(0, 6))
-        HoverButton(dbtn, text="Create Full Backup", command=self.do_backup, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x", pady=(0, 6))
+        HoverButton(dbtn, text="Run Diagnostics", command=self.run_master_diagnostics, bg=COLORS["teal"], hover_bg="#0F766E", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x", pady=(0, 6))
+        HoverButton(dbtn, text="Create Full Backup", command=self.do_backup, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x", pady=(0, 6))
         if self.is_admin:
             HoverButton(dbtn, text="Restore From Backup (.db)", command=self.do_restore, bg="#D97706", hover_bg="#B45309", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x")
 
@@ -2195,7 +2272,7 @@ class LabSoftwareApp(tk.Tk):
         ttk.Entry(add_box, textvariable=self.vu_pass, width=14).pack(side="left", padx=4)
         tk.Label(add_box, text="Role:", bg=COLORS["card_bg"], font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
         ttk.Combobox(add_box, textvariable=self.vu_role, values=["Admin", "Operator"], width=10, state="readonly").pack(side="left", padx=4)
-        HoverButton(add_box, text="+ Add / Reset User", command=self.save_new_user, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="left", padx=8)
+        HoverButton(add_box, text="+ Add / Reset User", command=self.save_new_user, bg=COLORS["navy"], hover_bg=COLORS["navy_deep"], font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="left", padx=8)
 
         self.tree_users = ttk.Treeview(frm, columns=("id", "username", "full_name", "role", "status"), show="headings", height=6)
         for c, w in [("id", 50), ("username", 140), ("full_name", 240), ("role", 110), ("status", 100)]:
@@ -2205,7 +2282,7 @@ class LabSoftwareApp(tk.Tk):
         HoverButton(frm, text="Delete Selected User", command=self.delete_selected_user, bg="#DC2626", hover_bg="#B91C1C", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(anchor="e", pady=(8, 0))
         self.refresh_users_tree()
 
-        lic = GlassCard(tab, title="Access Keys Quick Manager (Synced with SecretKeyGenerator)", accent=COLORS["cyan"], padx=16, pady=12)
+        lic = GlassCard(tab, title="Access Keys Quick Manager (Synced with SecretKeyGenerator)", accent=COLORS["teal"], padx=16, pady=12)
         lic.pack(fill="both", expand=True)
 
         lrow = tk.Frame(lic, bg=COLORS["card_bg"])
@@ -2217,10 +2294,10 @@ class LabSoftwareApp(tk.Tk):
         ttk.Entry(lrow, textvariable=self.vk_days, width=6).pack(side="left", padx=6)
         tk.Label(lrow, text="Note:", bg=COLORS["card_bg"], font=("Segoe UI", 9, "bold")).pack(side="left")
         ttk.Entry(lrow, textvariable=self.vk_label, width=22).pack(side="left", padx=6)
-        HoverButton(lrow, text="Generate Key", command=self.quick_gen_key, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="left", padx=6)
+        HoverButton(lrow, text="Generate Key", command=self.quick_gen_key, bg=COLORS["teal"], hover_bg="#0F766E", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="left", padx=6)
 
         ttk.Entry(lrow, textvariable=self.vk_check, width=22).pack(side="right", padx=6)
-        HoverButton(lrow, text="Verify Key", command=self.quick_verify_key, bg="#334155", hover_bg="#1E293B", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="right")
+        HoverButton(lrow, text="Verify Key", command=self.quick_verify_key, bg="#475569", hover_bg="#334155", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="right")
 
         self.tree_keys = ttk.Treeview(lic, columns=("id", "key", "label", "expires", "status"), show="headings", height=5)
         for c, w, lbl in [("id", 45, "ID"), ("key", 200, "KEY"), ("label", 200, "CLIENT / NOTE"), ("expires", 160, "EXPIRES AT"), ("status", 95, "STATUS")]:
@@ -2314,9 +2391,10 @@ def launch_app():
 
     SplashScreen(
         title_text="PATHOLOGY LAB PRO",
-        subtitle_text="Master Clinical Diagnostic & Doctors CRM Suite",
+        subtitle_text="Hospital Clinical Diagnostic & Doctors CRM Suite",
         sound=sound,
         on_done=start_login,
+        ico_name="app_icon.ico",
     ).mainloop()
 
 

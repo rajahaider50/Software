@@ -8,15 +8,39 @@ import secrets
 from datetime import datetime, timedelta
 
 
+def _is_writable_dir(d):
+    try:
+        os.makedirs(d, exist_ok=True)
+        probe = os.path.join(d, ".write_test.tmp")
+        with open(probe, "w", encoding="utf-8") as fp:
+            fp.write("ok")
+        os.remove(probe)
+        return True
+    except Exception:
+        return False
+
+
 def get_app_dir():
     if getattr(sys, "frozen", False):
         exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-        if os.path.exists(os.path.join(exe_dir, "pathology_lab.db")):
-            return exe_dir
         parent_dir = os.path.dirname(exe_dir)
-        if os.path.exists(os.path.join(parent_dir, "pathology_lab.db")):
-            return parent_dir
-        return exe_dir
+        candidate = exe_dir
+        if not os.path.exists(os.path.join(exe_dir, "pathology_lab.db")) and os.path.exists(os.path.join(parent_dir, "pathology_lab.db")):
+            candidate = parent_dir
+        if _is_writable_dir(candidate):
+            return candidate
+        # Fallback to user-writable AppData if installed in a read-only folder (e.g. Program Files)
+        local_base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        app_data = os.path.join(local_base, "PathologyLabPro")
+        os.makedirs(app_data, exist_ok=True)
+        src_db = os.path.join(candidate, "pathology_lab.db")
+        dst_db = os.path.join(app_data, "pathology_lab.db")
+        if os.path.exists(src_db) and not os.path.exists(dst_db):
+            try:
+                shutil.copy2(src_db, dst_db)
+            except Exception:
+                pass
+        return app_data
     return os.path.dirname(os.path.abspath(__file__))
 
 

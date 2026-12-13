@@ -19,6 +19,7 @@ from ui_effects import (
     GlassCard,
     LivePulseCanvas,
     HeroGlowCard,
+    apply_window_icon,
     configure_modern_ttk_style,
     load_icon,
 )
@@ -67,6 +68,7 @@ class SecretKeyGeneratorApp(tk.Tk):
         self.sound = sound or SoundEngine()
         self._icons = {}
 
+        apply_window_icon(self, "key_icon.ico")
         self.title("Pathology Lab Pro - Private Key Generator (Master Owner Tool)")
         w, h = 880, 620
         sw = self.winfo_screenwidth()
@@ -95,9 +97,9 @@ class SecretKeyGeneratorApp(tk.Tk):
             text="Owner-only license & security manager — synced directly with pathology_lab.db",
             font=("Segoe UI", 9),
             bg=COLORS["navy_deep"],
-            fg="#67E8F9",
+            fg="#BFDBFE",
         ).pack(anchor="w", pady=(2, 0))
-        LivePulseCanvas(header, width=110, height=30, bg=COLORS["navy_deep"], line_color="#22D3EE").pack(side="right")
+        LivePulseCanvas(header, width=110, height=30, bg=COLORS["navy_deep"], line_color="#38BDF8").pack(side="right")
 
         body = tk.Frame(self, bg=COLORS["bg_canvas"], padx=18, pady=14)
         body.pack(fill="both", expand=True)
@@ -105,12 +107,12 @@ class SecretKeyGeneratorApp(tk.Tk):
         # Animated Hero Stat Strip
         kpis = tk.Frame(body, bg=COLORS["bg_canvas"])
         kpis.pack(fill="x", pady=(0, 10))
-        self.card_total = HeroGlowCard(kpis, title="Total Keys Issued", accent="#22D3EE", has_ring=False, height=96)
+        self.card_total = HeroGlowCard(kpis, title="Total Keys Issued", accent=COLORS["navy"], has_ring=False, height=96)
         self.card_total.pack(side="left", fill="both", expand=True, padx=(0, 8))
-        self.card_active = HeroGlowCard(kpis, title="Active Valid Keys", accent="#10B981", has_ring=True, height=96)
+        self.card_active = HeroGlowCard(kpis, title="Active Valid Keys", accent=COLORS["teal"], has_ring=True, height=96)
         self.card_active.pack(side="left", fill="both", expand=True, padx=(8, 0))
 
-        row1 = GlassCard(body, accent=COLORS["cyan"], padx=14, pady=12)
+        row1 = GlassCard(body, accent=COLORS["navy"], padx=14, pady=12)
         row1.pack(fill="x", pady=(0, 10))
         r1 = tk.Frame(row1, bg=COLORS["card_bg"])
         r1.pack(fill="x")
@@ -134,7 +136,7 @@ class SecretKeyGeneratorApp(tk.Tk):
             text="Generate Secret Key",
             command=self.do_generate,
             bg=COLORS["teal"],
-            hover_bg="#0369A1",
+            hover_bg=COLORS["navy_deep"],
             sound=self.sound,
         ).pack(side="right")
 
@@ -263,6 +265,7 @@ def launch_key_gen():
         title_text="SECRET KEY GENERATOR",
         subtitle_text="Master Owner License & Access Manager",
         sound=sound,
+        ico_name="key_icon.ico",
         on_done=lambda: SecretKeyGeneratorApp(sound=sound).mainloop(),
     ).mainloop()
 

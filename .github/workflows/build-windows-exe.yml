@@ -40,14 +40,25 @@ jobs:
             Copy-Item "pathology_lab.db" "dist\pathology_lab.db" -Force
           }
 
-      - name: Build Master Setup Installer (if Inno Setup available)
+      - name: Ensure Inno Setup 6 and Build Master Setup Installer
         shell: pwsh
         run: |
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (Test-Path $iscc) {
-            & $iscc "installer\PathologyLabPro_MasterSetup.iss"
-          } else {
-            Write-Host "ISCC.exe not present; skipping optional MasterSetup.exe."
+          $isccCandidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            Write-Host "Installing Inno Setup 6 via Chocolatey..."
+            choco install innosetup -y --no-progress
+            $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            throw "ISCC.exe not found after Inno Setup installation."
+          }
+          & $iscc "installer\PathologyLabPro_MasterSetup.iss"
+          if (-not (Test-Path "dist\PathologyLabPro_MasterSetup.exe")) {
+            throw "Failed to generate dist\PathologyLabPro_MasterSetup.exe"
           }
 
       - name: Upload Windows Dist Artifact
@@ -57,14 +68,18 @@ jobs:
           path: |
             dist/PathologyLabPro.exe
             dist/SecretKeyGenerator.exe
-            dist/pathology_lab.db
             dist/PathologyLabPro_MasterSetup.exe
-          if-no-files-found: ignore
+            dist/pathology_lab.db
+          if-no-files-found: error
 
       - name: Commit updated dist EXEs back to repository
+        shell: pwsh
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f dist/PathologyLabPro.exe dist/SecretKeyGenerator.exe
-          if (Test-Path "dist/PathologyLabPro_MasterSetup.exe") { git add -f dist/PathologyLabPro_MasterSetup.exe }
-          git diff --staged --quiet || (git commit -m "Build updated Windows dist EXEs [skip ci]" && git push)
+          git add -f dist/PathologyLabPro.exe dist/SecretKeyGenerator.exe dist/PathologyLabPro_MasterSetup.exe dist/pathology_lab.db
+          git diff --staged --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Build updated Windows dist EXEs and MasterSetup installer [skip ci]"
+            git push
+          }
