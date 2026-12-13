@@ -22,10 +22,20 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install PyInstaller and ReportLab
+      - name: Install PyInstaller, ReportLab, and pywebview
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller reportlab
+          pip install pyinstaller reportlab pywebview
+
+      - name: Fetch Microsoft Edge WebView2 Evergreen Bootstrapper
+        shell: pwsh
+        run: |
+          try {
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "installer\MicrosoftEdgeWebview2Setup.exe" -UseBasicParsing
+            Write-Host "Downloaded MicrosoftEdgeWebview2Setup.exe"
+          } catch {
+            Write-Warning "Could not download WebView2 bootstrapper; Inno Setup will skip bundling it: $_"
+          }
 
       - name: Build SecretKeyGenerator.exe
         run: python -m PyInstaller --clean -y SecretKeyGenerator.spec
@@ -80,6 +90,6 @@ jobs:
           git add -f dist/PathologyLabPro.exe dist/SecretKeyGenerator.exe dist/PathologyLabPro_MasterSetup.exe dist/pathology_lab.db
           git diff --staged --quiet
           if ($LASTEXITCODE -ne 0) {
-            git commit -m "Build updated Windows dist EXEs and MasterSetup installer [skip ci]"
+            git commit -m "Build updated Homigo Care Windows EXEs and MasterSetup installer [skip ci]"
             git push
           }

@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Building2, Stethoscope, Save, Upload, Trash2, CheckCircle2, AlertCircle, Plus } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import type { Doctor, LabSettings } from '../types/lab';
-import { AnimatedPageHeader, GlassPanel, PageTransition, TactileButton } from './MotionPrimitives';
+import { AnimatedPageHeader, GlassPanel, PageTransition, StatusIndicator, TactileButton } from './MotionPrimitives';
 
 export function SettingsAndDoctorsView({
   isAdmin,
@@ -19,7 +19,13 @@ export function SettingsAndDoctorsView({
   const [editDocId, setEditDocId] = useState<number | null>(null);
   const [docName, setDocName] = useState('');
   const [docSpec, setDocSpec] = useState('');
+  const [docQual, setDocQual] = useState('');
+  const [docClinic, setDocClinic] = useState('');
+  const [docCity, setDocCity] = useState('');
   const [docPhone, setDocPhone] = useState('');
+  const [docPmdc, setDocPmdc] = useState('');
+  const [docComm, setDocComm] = useState('10');
+  const [docStatus, setDocStatus] = useState<'Active' | 'Paused'>('Active');
 
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
@@ -68,7 +74,8 @@ export function SettingsAndDoctorsView({
     setFeedback(null);
     try {
       await apiFetch('/api/settings', { method: 'PUT', body: JSON.stringify(settings) });
-      setFeedback({ type: 'ok', msg: 'Lab branding, letterhead & signers updated.' });
+      document.body.setAttribute('data-vfx', settings.visual_effects || 'Full');
+      setFeedback({ type: 'ok', msg: 'Lab branding, letterhead, visual effects & signers updated.' });
     } catch (err) {
       setFeedback({ type: 'err', msg: (err as Error).message });
     } finally {
@@ -76,30 +83,45 @@ export function SettingsAndDoctorsView({
     }
   }
 
+  function clearDocForm() {
+    setEditDocId(null);
+    setDocName('');
+    setDocSpec('');
+    setDocQual('');
+    setDocClinic('');
+    setDocCity('');
+    setDocPhone('');
+    setDocPmdc('');
+    setDocComm('10');
+    setDocStatus('Active');
+  }
+
   async function handleSaveDoctor() {
     setFeedback(null);
     if (!docName.trim()) {
-      setFeedback({ type: 'err', msg: 'Doctor ka naam khali nahi ho sakta.' });
+      setFeedback({ type: 'err', msg: 'Doctor name cannot be empty.' });
       return;
     }
+    const payload = {
+      name: docName,
+      specialty: docSpec,
+      qualification: docQual,
+      clinic_name: docClinic,
+      city: docCity,
+      phone: docPhone,
+      pmdc_no: docPmdc,
+      commission_pct: Number(docComm || 0),
+      status: docStatus,
+    };
     try {
       if (editDocId) {
-        await apiFetch(`/api/doctors/${editDocId}`, {
-          method: 'PUT',
-          body: JSON.stringify({ name: docName, specialty: docSpec, phone: docPhone }),
-        });
+        await apiFetch(`/api/doctors/${editDocId}`, { method: 'PUT', body: JSON.stringify(payload) });
       } else {
-        await apiFetch('/api/doctors', {
-          method: 'POST',
-          body: JSON.stringify({ name: docName, specialty: docSpec, phone: docPhone }),
-        });
+        await apiFetch('/api/doctors', { method: 'POST', body: JSON.stringify(payload) });
       }
-      setEditDocId(null);
-      setDocName('');
-      setDocSpec('');
-      setDocPhone('');
+      clearDocForm();
       await loadAll();
-      setFeedback({ type: 'ok', msg: 'Doctor record saved.' });
+      setFeedback({ type: 'ok', msg: 'Referring doctor saved cleanly.' });
     } catch (err) {
       setFeedback({ type: 'err', msg: (err as Error).message });
     }
@@ -117,19 +139,19 @@ export function SettingsAndDoctorsView({
   return (
     <PageTransition pageKey={`settings-${section}`}>
       <AnimatedPageHeader
-        title={section === 'settings' ? 'Lab Branding, Letterhead & Signers' : 'Referring Doctors Directory'}
+        title={section === 'settings' ? 'Lab Branding, Visual Effects & Signers' : 'Referring Doctors CRM'}
         subtitle={
           section === 'settings'
-            ? 'Customize your diagnostic report header, pre-printed pad margins, monthly revenue target, and authorized signers.'
-            : 'Manage referring physicians and clinics available in Patient Booking.'
+            ? 'Configure Homigo Care diagnostic report header, pre-printed pad margins, visual effects level, and signers.'
+            : 'Manage referring physicians, PMDC numbers, commission rates, and referral billing totals.'
         }
         action={
-          <div className="flex items-center gap-1 rounded-xl bg-white/80 p-1 border border-slate-200/80">
+          <div className="flex items-center gap-1 rounded-[14px] border border-[#D6E8EB] bg-white p-1">
             <button
               type="button"
               onClick={() => setSection('settings')}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                section === 'settings' ? 'bg-[#0B2545] text-white' : 'text-slate-600 hover:text-slate-900'
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-colors ${
+                section === 'settings' ? 'bg-[#09677E] text-white' : 'text-[#4A6670] hover:text-[#0B3B45]'
               }`}
             >
               <Building2 className="h-3.5 w-3.5" />
@@ -138,8 +160,8 @@ export function SettingsAndDoctorsView({
             <button
               type="button"
               onClick={() => setSection('doctors')}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                section === 'doctors' ? 'bg-[#0B2545] text-white' : 'text-slate-600 hover:text-slate-900'
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-colors ${
+                section === 'doctors' ? 'bg-[#09677E] text-white' : 'text-[#4A6670] hover:text-[#0B3B45]'
               }`}
             >
               <Stethoscope className="h-3.5 w-3.5" />
@@ -153,10 +175,10 @@ export function SettingsAndDoctorsView({
         <motion.div
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm ${
+          className={`flex items-center gap-2 rounded-[14px] border px-4 py-2.5 text-sm font-medium ${
             feedback.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
+              ? 'border-[#067647]/25 bg-[#E6F6EE] text-[#067647]'
+              : 'border-[#B42318]/25 bg-[#FEECEB] text-[#B42318]'
           }`}
         >
           {feedback.type === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
@@ -165,89 +187,106 @@ export function SettingsAndDoctorsView({
       ) : null}
 
       {section === 'settings' && settings ? (
-        <GlassPanel>
+        <GlassPanel solid>
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Laboratory Name</label>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Laboratory Name</label>
               <input
                 disabled={!isAdmin}
                 value={settings.lab_name}
                 onChange={(e) => setSettings({ ...settings, lab_name: e.target.value })}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:bg-slate-100"
+                className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Tagline</label>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Tagline</label>
               <input
                 disabled={!isAdmin}
                 value={settings.tagline}
                 onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:bg-slate-100"
+                className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Address</label>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Address</label>
               <input
                 disabled={!isAdmin}
                 value={settings.address}
                 onChange={(e) => setSettings({ ...settings, address: e.target.value })}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:bg-slate-100"
+                className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Phone / WhatsApp</label>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Phone / WhatsApp</label>
               <input
                 disabled={!isAdmin}
                 value={settings.phone}
                 onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
-                className="font-mono-num h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:bg-slate-100"
+                className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Monthly Revenue Target (Rs.)</label>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Monthly Revenue Target (Rs.)</label>
               <input
                 disabled={!isAdmin}
                 type="number"
                 value={settings.monthly_target}
                 onChange={(e) => setSettings({ ...settings, monthly_target: Number(e.target.value || 50000) })}
-                className="font-mono-num h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:bg-slate-100"
+                className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Top Margin (mm) for Pre-printed Pad</label>
-              <input
-                disabled={!isAdmin}
-                type="number"
-                value={settings.top_margin_mm}
-                onChange={(e) => setSettings({ ...settings, top_margin_mm: Number(e.target.value || 12) })}
-                className="font-mono-num h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:bg-slate-100"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Top Margin (mm)</label>
+                <input
+                  disabled={!isAdmin}
+                  type="number"
+                  value={settings.top_margin_mm}
+                  onChange={(e) => setSettings({ ...settings, top_margin_mm: Number(e.target.value || 12) })}
+                  className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Visual Effects</label>
+                <select
+                  disabled={!isAdmin}
+                  value={settings.visual_effects || 'Full'}
+                  onChange={(e) =>
+                    setSettings({ ...settings, visual_effects: e.target.value as 'Full' | 'Light' | 'Off' })
+                  }
+                  className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
+                >
+                  <option value="Full">Full (Aurora + Cursor Glow)</option>
+                  <option value="Light">Light (Calm Static Glass)</option>
+                  <option value="Off">Off (Solid Matte)</option>
+                </select>
+              </div>
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Report Footer / Promo Note</label>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Report Footer / Promo Note</label>
               <input
                 disabled={!isAdmin}
                 value={settings.footer_note}
                 onChange={(e) => setSettings({ ...settings, footer_note: e.target.value })}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:bg-slate-100"
+                className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] disabled:bg-[#F4FAFB]"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#0B3B45]">
                 <input
                   disabled={!isAdmin}
                   type="checkbox"
                   checked={settings.show_header === 1}
                   onChange={(e) => setSettings({ ...settings, show_header: e.target.checked ? 1 : 0 })}
-                  className="h-4 w-4 rounded border-slate-300"
+                  className="h-4 w-4 rounded border-[#D6E8EB]"
                 />
-                <span>Print Digital Letterhead Header (Uncheck when printing on pre-printed lab pad)</span>
+                <span>Print Digital Letterhead Header (Uncheck for pre-printed lab pads)</span>
               </label>
 
               {isAdmin ? (
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#D6E8EB] bg-[#F4FAFB] px-3 py-2 text-xs font-semibold text-[#0B3B45] hover:bg-[#E3F6F8]">
                   <Upload className="h-3.5 w-3.5" />
                   <span>Upload Lab Logo</span>
                   <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} className="hidden" />
@@ -256,12 +295,12 @@ export function SettingsAndDoctorsView({
             </div>
           </div>
 
-          <div className="mt-6 border-t border-slate-200/75 pt-5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Authorized Report Signers (3 Columns)</h3>
+          <div className="mt-6 border-t border-[#D6E8EB] pt-5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#4A6670]">Authorized Report Signers (3 Columns)</h3>
             <div className="mt-3 grid gap-4 sm:grid-cols-3">
               {settings.signers.map((sig, idx) => (
-                <div key={idx} className="rounded-xl border border-slate-200/75 bg-white/70 p-3 space-y-2">
-                  <p className="text-xs font-semibold text-slate-500">Signer {idx + 1}</p>
+                <div key={idx} className="space-y-2 rounded-[14px] border border-[#D6E8EB] bg-[#F4FAFB] p-3">
+                  <p className="text-xs font-semibold text-[#4A6670]">Signer {idx + 1}</p>
                   <input
                     disabled={!isAdmin}
                     value={sig.name}
@@ -271,7 +310,7 @@ export function SettingsAndDoctorsView({
                       next[idx] = { ...next[idx], name: e.target.value };
                       setSettings({ ...settings, signers: next });
                     }}
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm"
+                    className="h-9 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-2.5 text-sm text-[#0B3B45]"
                   />
                   <input
                     disabled={!isAdmin}
@@ -282,7 +321,7 @@ export function SettingsAndDoctorsView({
                       next[idx] = { ...next[idx], title: e.target.value.replace(/ \| /g, '\n') };
                       setSettings({ ...settings, signers: next });
                     }}
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                    className="h-9 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-2.5 text-xs text-[#0B3B45]"
                   />
                 </div>
               ))}
@@ -291,7 +330,7 @@ export function SettingsAndDoctorsView({
 
           {isAdmin ? (
             <div className="mt-6 flex justify-end">
-              <TactileButton disabled={saving} onClick={handleSaveSettings}>
+              <TactileButton variant="accent" disabled={saving} onClick={handleSaveSettings}>
                 <Save className="h-4 w-4" />
                 <span>{saving ? 'Saving...' : 'Save Lab Settings'}</span>
               </TactileButton>
@@ -299,50 +338,115 @@ export function SettingsAndDoctorsView({
           ) : null}
         </GlassPanel>
       ) : (
-        <GlassPanel>
-          <div className="grid gap-3 border-b border-slate-200/75 pb-4 sm:grid-cols-12">
+        <GlassPanel solid>
+          <div className="grid gap-3 border-b border-[#D6E8EB] pb-4 sm:grid-cols-12">
             <input
               value={docName}
               onChange={(e) => setDocName(e.target.value)}
-              placeholder="Doctor / Ref Name *"
-              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm sm:col-span-4"
+              placeholder="Doctor Name *"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-3"
+            />
+            <input
+              value={docQual}
+              onChange={(e) => setDocQual(e.target.value)}
+              placeholder="Qualification (MBBS, FCPS)"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-2"
             />
             <input
               value={docSpec}
               onChange={(e) => setDocSpec(e.target.value)}
-              placeholder="Specialty / Clinic"
-              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm sm:col-span-3"
+              placeholder="Specialty"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-2"
+            />
+            <input
+              value={docClinic}
+              onChange={(e) => setDocClinic(e.target.value)}
+              placeholder="Clinic / Hospital"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-2"
             />
             <input
               value={docPhone}
               onChange={(e) => setDocPhone(e.target.value)}
               placeholder="Phone"
-              className="font-mono-num h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm sm:col-span-3"
+              className="font-mono-num h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-2"
             />
-            <div className="flex gap-2 sm:col-span-2">
-              <TactileButton onClick={handleSaveDoctor} className="w-full">
+            <input
+              value={docComm}
+              type="number"
+              onChange={(e) => setDocComm(e.target.value)}
+              placeholder="Comm %"
+              className="font-mono-num h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-1"
+            />
+            <input
+              value={docCity}
+              onChange={(e) => setDocCity(e.target.value)}
+              placeholder="City"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-3"
+            />
+            <input
+              value={docPmdc}
+              onChange={(e) => setDocPmdc(e.target.value)}
+              placeholder="PMDC / Reg No"
+              className="font-mono-num h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-3"
+            />
+            <select
+              value={docStatus}
+              onChange={(e) => setDocStatus(e.target.value as 'Active' | 'Paused')}
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] sm:col-span-2"
+            >
+              <option value="Active">Active</option>
+              <option value="Paused">Paused</option>
+            </select>
+            <div className="flex gap-2 sm:col-span-4">
+              <TactileButton variant="accent" onClick={handleSaveDoctor} className="flex-1">
                 <Plus className="h-4 w-4" />
-                <span>{editDocId ? 'Update' : 'Save'}</span>
+                <span>{editDocId ? 'Update Doctor' : 'Save Doctor'}</span>
               </TactileButton>
+              {editDocId ? (
+                <TactileButton variant="secondary" onClick={clearDocForm}>
+                  Cancel
+                </TactileButton>
+              ) : null}
             </div>
           </div>
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
-                  <th className="py-2.5 pr-4">Doctor / Referred By</th>
-                  <th className="py-2.5 pr-4">Specialty / Clinic</th>
-                  <th className="py-2.5 pr-4">Phone</th>
+                <tr className="border-b border-[#D6E8EB] text-xs font-semibold text-[#4A6670]">
+                  <th className="py-2.5 pr-3">Doctor</th>
+                  <th className="py-2.5 pr-3">Clinic / Specialty</th>
+                  <th className="py-2.5 pr-3">Phone</th>
+                  <th className="py-2.5 pr-3 text-center">Referrals</th>
+                  <th className="py-2.5 pr-3 text-right">Billed</th>
+                  <th className="py-2.5 pr-3 text-right">Comm.</th>
+                  <th className="py-2.5 pr-3">Status</th>
                   <th className="py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200/60">
+              <tbody className="divide-y divide-[#D6E8EB]/60">
                 {doctors.map((d) => (
-                  <tr key={d.id} className="hover:bg-white/60">
-                    <td className="py-2.5 pr-4 font-medium text-slate-900">{d.name}</td>
-                    <td className="py-2.5 pr-4 text-slate-600">{d.specialty || '-'}</td>
-                    <td className="font-mono-num py-2.5 pr-4 text-xs text-slate-600">{d.phone || '-'}</td>
+                  <tr key={d.id} className="h-11 hover:bg-[#F4FAFB]">
+                    <td className="py-2.5 pr-3">
+                      <p className="font-semibold text-[#0B3B45]">{d.name}</p>
+                      {d.qualification ? <p className="text-xs text-[#4A6670]">{d.qualification}</p> : null}
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs text-[#4A6670]">
+                      {[d.clinic_name, d.specialty].filter(Boolean).join(' · ') || '-'}
+                    </td>
+                    <td className="font-mono-num py-2.5 pr-3 text-xs text-[#4A6670]">{d.phone || '-'}</td>
+                    <td className="font-mono-num py-2.5 pr-3 text-center font-semibold text-[#0B3B45]">
+                      {d.referral_count ?? 0}
+                    </td>
+                    <td className="font-mono-num py-2.5 pr-3 text-right text-[#0B3B45]">
+                      Rs. {Number(d.total_billed || 0).toLocaleString()}
+                    </td>
+                    <td className="font-mono-num py-2.5 pr-3 text-right text-[#09677E]">
+                      {d.commission_pct || 0}% (Rs. {Number(d.commission_earned || 0).toLocaleString()})
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <StatusIndicator status={d.status || 'Active'} />
+                    </td>
                     <td className="py-2.5 text-right">
                       <div className="inline-flex items-center gap-2">
                         <button
@@ -350,10 +454,16 @@ export function SettingsAndDoctorsView({
                           onClick={() => {
                             setEditDocId(d.id);
                             setDocName(d.name);
-                            setDocSpec(d.specialty);
-                            setDocPhone(d.phone);
+                            setDocSpec(d.specialty || '');
+                            setDocQual(d.qualification || '');
+                            setDocClinic(d.clinic_name || '');
+                            setDocCity(d.city || '');
+                            setDocPhone(d.phone || '');
+                            setDocPmdc(d.pmdc_no || '');
+                            setDocComm(String(d.commission_pct || 0));
+                            setDocStatus(d.status === 'Paused' ? 'Paused' : 'Active');
                           }}
-                          className="cursor-pointer text-xs font-semibold text-sky-700 hover:underline"
+                          className="cursor-pointer text-xs font-semibold text-[#09677E] hover:underline"
                         >
                           Edit
                         </button>
@@ -361,7 +471,7 @@ export function SettingsAndDoctorsView({
                           <button
                             type="button"
                             onClick={() => handleDeleteDoctor(d.id)}
-                            className="cursor-pointer rounded p-1 text-red-600 hover:bg-red-50"
+                            className="cursor-pointer rounded p-1 text-[#B42318] hover:bg-[#FEECEB]"
                             aria-label="Delete doctor"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

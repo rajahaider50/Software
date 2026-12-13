@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Homigo Care — Secret Key Manager</title>
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/components.css" />
+</head>
+<body data-vfx="Full">
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="aurora-blob aurora-aqua"></div>
+    <div class="aurora-blob aurora-coral"></div>
+    <div class="noise-layer"></div>
+  </div>
+
+  <!-- SCR-16 Splash for Secret Key Manager -->
+  <div id="kg-splash" class="intro-overlay" role="dialog" aria-label="Secret Key Manager Intro">
+    <div class="intro-aurora-1"></div>
+    <div class="intro-aurora-2"></div>
+    <div class="intro-stage" style="width:260px;height:260px;">
+      <img class="intro-layer layer-roof" src="assets/brand/roof.png" alt="" />
+      <img class="intro-layer layer-heart" src="assets/brand/heart.png" alt="" />
+      <img class="intro-layer layer-wordmark" src="assets/brand/wordmark.png" alt="Homigo Care" />
+    </div>
+    <div style="margin-top:12px;font-size:16px;font-weight:700;letter-spacing:0.12em;color:var(--hc-primary);">SECRET KEY GENERATOR</div>
+  </div>
+
+  <!-- SCR-17 Secret Key Manager Main Window -->
+  <div style="position:relative;z-index:5;width:100%;height:100%;display:flex;flex-direction:column;padding:24px;gap:16px;overflow-y:auto;">
+    <header class="glass-surface" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="width:40px;height:40px;border-radius:12px;background:#fff;padding:3px;border:1px solid var(--hc-border);">
+          <img src="assets/brand/logo_full.png" alt="Homigo Care" style="width:100%;height:100%;object-fit:contain;" />
+        </div>
+        <div>
+          <h1 style="margin:0;font-size:18px;font-weight:700;">Homigo Care Key Manager</h1>
+          <div id="kg-dbpath" class="mono" style="font-size:12px;color:var(--hc-ink-soft);">Connecting to database...</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button id="kg-refresh" type="button" class="btn btn-quiet btn-sm">Refresh</button>
+        <button id="kg-exit" type="button" class="btn btn-danger btn-sm">Close</button>
+      </div>
+    </header>
+
+    <div class="solid-card" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end;">
+      <div class="field-group">
+        <label class="field-label" for="kg-days">Validity Days</label>
+        <input id="kg-days" class="input mono" type="number" min="0" value="30" />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="kg-hours">Extra Hours</label>
+        <input id="kg-hours" class="input mono" type="number" min="0" value="0" />
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="kg-label">Client / Branch Label</label>
+        <input id="kg-label" class="input" type="text" placeholder="e.g. Homigo Lahore Branch" />
+      </div>
+      <button id="kg-generate" type="button" class="btn btn-accent">Generate Secret Key</button>
+    </div>
+
+    <div id="kg-banner" class="mono" style="display:none;padding:12px 16px;border-radius:12px;background:var(--hc-aqua-soft);border:1px solid var(--hc-aqua);font-weight:700;"></div>
+
+    <div class="solid-card" style="flex:1;display:flex;flex-direction:column;gap:12px;">
+      <h2 style="margin:0;font-size:16px;font-weight:700;">Issued Access Keys</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>License Key</th>
+              <th>Client Label</th>
+              <th>Expires At</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="kg-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <script src="js/motion.js"></script>
+  <script>
+    (() => {
+      let apiRef = null;
+      function getApi() {
+        return new Promise((resolve) => {
+          if (window.pywebview && window.pywebview.api) return resolve(window.pywebview.api);
+          const done = () => resolve(window.pywebview ? window.pywebview.api : null);
+          window.addEventListener("pywebviewready", done, { once: true });
+          setTimeout(done, 350);
+        });
+      }
+
+      async function callKg(method, ...args) {
+        if (!apiRef) apiRef = await getApi();
+        if (apiRef && typeof apiRef[method] === "function") return await apiRef[method](...args);
+        if (method === "bootstrap") return { ok: true, db_path: "Preview Mode", keys: [] };
+        if (method === "generate_key") {
+          const k = `LAB-${args[0] || 30}D-PREV-${Math.floor(1000 + Math.random() * 9000)}`;
+          return { ok: true, license_key: k, expires_at: "2027-12-13 12:00:00", keys: [{ id: Date.now(), license_key: k, label: args[2] || "Client", expires_at: "2027-12-13 12:00:00", is_active: 1, computed_status: "Active" }] };
+        }
+        return { ok: true, keys: [] };
+      }
+
+      function renderKeys(keys) {
+        const tbody = document.getElementById("kg-tbody");
+        tbody.innerHTML = "";
+        if (!keys || keys.length === 0) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 5;
+          td.style.textAlign = "center";
+          td.style.color = "var(--hc-ink-soft)";
+          td.textContent = "No license keys generated yet.";
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+          return;
+        }
+        keys.forEach((k) => {
+          const tr = document.createElement("tr");
+          const c1 = document.createElement("td"); c1.className = "mono"; c1.style.fontWeight = "700"; c1.textContent = k.license_key;
+          const c2 = document.createElement("td"); c2.textContent = k.label || "Client";
+          const c3 = document.createElement("td"); c3.className = "mono"; c3.textContent = String(k.expires_at || "");
+          const c4 = document.createElement("td");
+          const b = document.createElement("span");
+          b.className = `badge ${k.computed_status === "Active" ? "badge-success" : "badge-high"}`;
+          b.textContent = k.computed_status || (k.is_active ? "Active" : "Disabled");
+          c4.appendChild(b);
+
+          const c5 = document.createElement("td");
+          const act = document.createElement("div"); act.style.display = "flex"; act.style.gap = "6px";
+          const copyBtn = document.createElement("button"); copyBtn.className = "btn btn-quiet btn-sm"; copyBtn.textContent = "Copy";
+          copyBtn.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(k.license_key).catch(() => {}); window.HC_MOTION.toast("Copied key"); };
+          const togBtn = document.createElement("button"); togBtn.className = "btn btn-quiet btn-sm"; togBtn.textContent = k.is_active ? "Disable" : "Enable";
+          togBtn.onclick = async () => { const r = await callKg("toggle_key", k.id, !k.is_active); if (r.ok) renderKeys(r.keys); };
+          const delBtn = document.createElement("button"); delBtn.className = "btn btn-danger btn-sm"; delBtn.textContent = "Delete";
+          delBtn.onclick = async () => { const r = await callKg("delete_key", k.id); if (r.ok) renderKeys(r.keys); };
+          act.appendChild(copyBtn); act.appendChild(togBtn); act.appendChild(delBtn);
+          c5.appendChild(act);
+          tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5);
+          tbody.appendChild(tr);
+        });
+      }
+
+      window.addEventListener("DOMContentLoaded", async () => {
+        const boot = await callKg("bootstrap");
+        document.getElementById("kg-dbpath").textContent = `Database: ${boot.db_path || "-"}`;
+        renderKeys(boot.keys || []);
+        const splash = document.getElementById("kg-splash");
+        setTimeout(() => { if (splash) splash.remove(); }, 1650);
+        if (splash) splash.addEventListener("click", () => splash.remove());
+
+        document.getElementById("kg-generate").onclick = async () => {
+          const d = Number(document.getElementById("kg-days").value || 0);
+          const h = Number(document.getElementById("kg-hours").value || 0);
+          const lbl = document.getElementById("kg-label").value;
+          const r = await callKg("generate_key", d, h, lbl);
+          if (!r.ok) { window.HC_MOTION.toast(r.error, "error"); return; }
+          const bn = document.getElementById("kg-banner");
+          bn.style.display = "block";
+          bn.textContent = `Generated: ${r.license_key} (Expires: ${r.expires_at})`;
+          renderKeys(r.keys || []);
+          window.HC_MOTION.toast(`Key generated: ${r.license_key}`);
+        };
+        document.getElementById("kg-refresh").onclick = async () => {
+          const r = await callKg("list_keys");
+          if (r.ok) renderKeys(r.keys || []);
+        };
+        document.getElementById("kg-exit").onclick = () => callKg("exit_app");
+      });
+    })();
+  </script>
+</body>
+</html>

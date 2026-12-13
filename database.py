@@ -4,7 +4,10 @@ import os
 import sys
 import shutil
 import hashlib
+import hmac
 import secrets
+import csv
+import io
 from datetime import datetime, timedelta
 
 
@@ -56,7 +59,50 @@ def get_conn():
 
 
 def hash_pw(password):
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(str(password).encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${dk.hex()}"
+
+
+def _legacy_sha256(password):
+    return hashlib.sha256(str(password).encode("utf-8")).hexdigest()
+
+
+def verify_pw(password, stored_hash):
+    if not stored_hash:
+        return False, False
+    stored = str(stored_hash)
+    if stored.startswith("scrypt$"):
+        parts = stored.split("$")
+        if len(parts) != 3:
+            return False, False
+        try:
+            salt = bytes.fromhex(parts[1])
+            expected = bytes.fromhex(parts[2])
+            dk = hashlib.scrypt(str(password).encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=len(expected))
+            return hmac.compare_digest(dk, expected), False
+        except Exception:
+            return False, False
+    # Legacy SHA-256 fallback -> flag for automatic scrypt upgrade on login
+    ok = hmac.compare_digest(_legacy_sha256(password), stored)
+    return ok, ok
+
+
+def _backup_before_migration():
+    if not os.path.exists(DB_PATH):
+        return None
+    try:
+        if os.path.getsize(DB_PATH) <= 0:
+            return None
+    except Exception:
+        return None
+    out_dir = os.path.join(APP_DIR, "backups")
+    os.makedirs(out_dir, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dest = os.path.join(out_dir, f"pre_migration_{stamp}.db")
+    if not os.path.exists(dest):
+        shutil.copy2(DB_PATH, dest)
+    return dest
 
 
 def _ensure_column(cur, table_name, col_name, col_def):
@@ -66,6 +112,18 @@ def _ensure_column(cur, table_name, col_name, col_def):
 
 
 def init_db():
+    # Check if an existing DB needs schema migration; back up automatically first
+    if os.path.exists(DB_PATH):
+        try:
+            probe_conn = get_conn()
+            u_cols = [r["name"] for r in probe_conn.execute("PRAGMA table_info(users)").fetchall()]
+            s_cols = [r["name"] for r in probe_conn.execute("PRAGMA table_info(lab_settings)").fetchall()]
+            probe_conn.close()
+            if (u_cols and "must_change_password" not in u_cols) or (s_cols and "visual_effects" not in s_cols):
+                _backup_before_migration()
+        except Exception:
+            pass
+
     conn = get_conn()
     cur = conn.cursor()
 
@@ -76,9 +134,13 @@ def init_db():
             full_name TEXT NOT NULL,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'Operator',
-            is_active INTEGER DEFAULT 1
+            is_active INTEGER DEFAULT 1,
+            must_change_password INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT ''
         )
     """)
+    _ensure_column(cur, "users", "must_change_password", "INTEGER DEFAULT 0")
+    _ensure_column(cur, "users", "created_at", "TEXT DEFAULT ''")
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS lab_settings (
@@ -92,10 +154,16 @@ def init_db():
             show_header INTEGER DEFAULT 1,
             top_margin_mm INTEGER DEFAULT 12,
             signers_json TEXT,
-            monthly_target REAL DEFAULT 50000
+            monthly_target REAL DEFAULT 50000,
+            visual_effects TEXT DEFAULT 'Full',
+            sound_enabled INTEGER DEFAULT 1,
+            active_license_key TEXT DEFAULT ''
         )
     """)
     _ensure_column(cur, "lab_settings", "monthly_target", "REAL DEFAULT 50000")
+    _ensure_column(cur, "lab_settings", "visual_effects", "TEXT DEFAULT 'Full'")
+    _ensure_column(cur, "lab_settings", "sound_enabled", "INTEGER DEFAULT 1")
+    _ensure_column(cur, "lab_settings", "active_license_key", "TEXT DEFAULT ''")
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS doctors (
@@ -216,14 +284,20 @@ def init_db():
         )
     """)
 
+    now_seed = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur.execute(
-        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
-        ("admin", "Lab Administrator", hash_pw("1234"), "Admin"),
+        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)",
+        ("admin", "Lab Administrator", hash_pw("1234"), "Admin", now_seed),
     )
     cur.execute(
-        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
-        ("staff", "Lab Operator", hash_pw("1234"), "Operator"),
+        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)",
+        ("staff", "Lab Operator", hash_pw("1234"), "Operator", now_seed),
     )
+    # Flag legacy default accounts still using '1234' so they rotate password on login
+    for urow in cur.execute("SELECT id, password_hash, must_change_password FROM users WHERE username IN ('admin', 'staff')").fetchall():
+        ok_def, _ = verify_pw("1234", urow["password_hash"])
+        if ok_def and not urow["must_change_password"]:
+            cur.execute("UPDATE users SET must_change_password = 1 WHERE id = ?", (urow["id"],))
 
     default_signers = [
         {"name": "Dr. Mahwish Nawaz", "title": "MBBS (RMP)"},
@@ -233,13 +307,13 @@ def init_db():
     cur.execute(
         """
         INSERT OR IGNORE INTO lab_settings (
-            id, lab_name, tagline, address, phone, logo_path, footer_note, show_header, top_margin_mm, signers_json, monthly_target
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, lab_name, tagline, address, phone, logo_path, footer_note, show_header, top_margin_mm, signers_json, monthly_target, visual_effects, sound_enabled, active_license_key
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             1,
-            "STANDARD DIAGNOSTIC LABORATORY",
-            "Accurate & Reliable Clinical Testing",
+            "HOMIGO CARE DIAGNOSTIC LABORATORY",
+            "Because Care Begins at Home",
             "Main Hospital Road, City Center",
             "0300-0000000 | 0311-0000000",
             "",
@@ -248,6 +322,9 @@ def init_db():
             12,
             json.dumps(default_signers),
             50000,
+            "Full",
+            1,
+            "",
         ),
     )
 
@@ -425,14 +502,100 @@ def log_activity(action_type, title, detail="", actor="admin"):
         pass
 
 
-def verify_user(username, password):
+def verify_user_detailed(username, password):
+    clean_user = (username or "").strip()
+    if not clean_user or not password:
+        return {"ok": False, "code": "invalid", "error": "Username and password are required."}
     conn = get_conn()
-    row = conn.execute(
-        "SELECT * FROM users WHERE username = ? AND password_hash = ? AND is_active = 1",
-        (username.strip(), hash_pw(password)),
-    ).fetchone()
+    row = conn.execute("SELECT * FROM users WHERE username = ?", (clean_user,)).fetchone()
+    if not row:
+        conn.close()
+        return {"ok": False, "code": "invalid", "error": "Invalid username or password."}
+    ok, needs_upgrade = verify_pw(password, row["password_hash"])
+    if not ok:
+        conn.close()
+        return {"ok": False, "code": "invalid", "error": "Invalid username or password."}
+    if not row["is_active"]:
+        conn.close()
+        return {
+            "ok": False,
+            "code": "pending_approval",
+            "error": "Your account is awaiting Admin approval in Users & Secret Keys.",
+        }
+    if needs_upgrade:
+        new_hash = hash_pw(password)
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, row["id"]))
+        conn.commit()
+    user_dict = {
+        "id": row["id"],
+        "username": row["username"],
+        "full_name": row["full_name"],
+        "role": row["role"],
+        "is_active": int(row["is_active"]),
+        "must_change_password": int(row["must_change_password"] or 0),
+    }
     conn.close()
-    return dict(row) if row else None
+    log_activity("auth", f"Signed In: {user_dict['username']}", f"Role: {user_dict['role']}", user_dict["username"])
+    return {"ok": True, "user": user_dict}
+
+
+def verify_user(username, password):
+    res = verify_user_detailed(username, password)
+    return res["user"] if res.get("ok") else None
+
+
+def register_user(username, full_name, password):
+    clean_u = (username or "").strip()
+    clean_f = (full_name or "").strip()
+    if not clean_u or not clean_f or not password:
+        raise ValueError("Full name, username, and password are required.")
+    if len(clean_u) < 3:
+        raise ValueError("Username must be at least 3 characters.")
+    if len(password) < 6:
+        raise ValueError("Password must be at least 6 characters.")
+    conn = get_conn()
+    existing = conn.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?)", (clean_u,)).fetchone()
+    if existing:
+        conn.close()
+        raise ValueError("Username already exists. Choose another username.")
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn.execute(
+        """
+        INSERT INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at)
+        VALUES (?, ?, ?, 'Operator', 0, 0, ?)
+        """,
+        (clean_u, clean_f, hash_pw(password), now_str),
+    )
+    conn.commit()
+    conn.close()
+    log_activity("user", f"Account Requested: {clean_u}", f"{clean_f} (Awaiting Admin Approval)", clean_u)
+    return {"ok": True, "status": "pending_approval", "username": clean_u}
+
+
+def change_user_password(user_id, new_password, current_password=None, clear_force=True, actor="admin"):
+    if not new_password or len(str(new_password)) < 6:
+        raise ValueError("New password must be at least 6 characters.")
+    if str(new_password).strip() == "1234":
+        raise ValueError("Please choose a stronger password than the default '1234'.")
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+    if not row:
+        conn.close()
+        raise ValueError("User not found.")
+    if current_password is not None:
+        ok, _ = verify_pw(current_password, row["password_hash"])
+        if not ok:
+            conn.close()
+            raise ValueError("Current password is incorrect.")
+    new_hash = hash_pw(new_password)
+    if clear_force:
+        conn.execute("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", (new_hash, int(user_id)))
+    else:
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, int(user_id)))
+    conn.commit()
+    conn.close()
+    log_activity("auth", f"Password Updated: {row['username']}", "Salted scrypt credential stored", actor)
+    return {"ok": True}
 
 
 def next_lab_no():
@@ -1049,3 +1212,481 @@ def get_dashboard_metrics():
         "dates_with_orders": dates_with_orders,
         "activities": activities,
     }
+
+
+def auto_flag_value(val_str, min_val, max_val):
+    s = str(val_str or "").strip()
+    if not s:
+        return ""
+    if min_val is not None and max_val is not None:
+        try:
+            v = float(s.replace(",", ""))
+            if v < float(min_val):
+                return "LOW"
+            if v > float(max_val):
+                return "HIGH"
+            return "NORMAL"
+        except Exception:
+            pass
+    low = s.lower()
+    if any(k in low for k in ("positive", "reactive", "detected", "present")):
+        return "ABNORMAL"
+    if any(k in low for k in ("negative", "non-reactive", "absent")):
+        return "NORMAL"
+    return ""
+
+
+def get_orders_list(q="", status="ALL", limit=500):
+    conn = get_conn()
+    rows = [dict(r) for r in conn.execute("SELECT * FROM lab_orders ORDER BY id DESC").fetchall()]
+    conn.close()
+    clean_q = (q or "").strip().lower()
+    st = (status or "ALL").strip()
+    out = []
+    for r in rows:
+        if st != "ALL" and str(r.get("status") or "") != st:
+            continue
+        if clean_q:
+            hay = f"{r.get('lab_no','')} {r.get('patient_name','')} {r.get('phone','')} {r.get('ref_by','')}".lower()
+            if clean_q not in hay:
+                continue
+        out.append(r)
+        if limit and len(out) >= int(limit):
+            break
+    return out
+
+
+def get_order_detail(order_id):
+    conn = get_conn()
+    order = conn.execute("SELECT * FROM lab_orders WHERE id = ?", (int(order_id),)).fetchone()
+    if not order:
+        conn.close()
+        return None
+    results = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT r.*, p.min_val, p.max_val
+            FROM order_results r
+            LEFT JOIN test_parameters p ON p.test_id = r.test_id AND p.param_name = r.param_name
+            WHERE r.order_id = ?
+            ORDER BY r.test_id, r.sort_order
+            """,
+            (int(order_id),),
+        ).fetchall()
+    ]
+    tests = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT DISTINCT r.test_id, r.test_name, COALESCE(c.fee, 0) AS fee
+            FROM order_results r
+            LEFT JOIN test_catalog c ON c.id = r.test_id
+            WHERE r.order_id = ?
+            """,
+            (int(order_id),),
+        ).fetchall()
+    ]
+    conn.close()
+    return {"order": dict(order), "results": results, "tests": tests}
+
+
+def save_order_full(data, actor="admin"):
+    patient_name = str(data.get("patient_name") or "").strip()
+    test_ids = data.get("test_ids") or []
+    if not test_ids and isinstance(data.get("tests"), list):
+        test_ids = [int(t["id"]) for t in data["tests"] if t.get("id") is not None]
+    if not patient_name:
+        raise ValueError("Patient name is required.")
+    if not test_ids:
+        raise ValueError("Select at least one test for this booking.")
+
+    conn = get_conn()
+    cur = conn.cursor()
+    selected_tests = []
+    for tid in test_ids:
+        trow = cur.execute("SELECT * FROM test_catalog WHERE id = ?", (int(tid),)).fetchone()
+        if trow:
+            selected_tests.append(dict(trow))
+    if not selected_tests:
+        conn.close()
+        raise ValueError("Selected tests were not found in catalog.")
+
+    total_fee = sum(max(0.0, float(t.get("fee") or 0)) for t in selected_tests)
+    discount = max(0.0, min(total_fee, float(data.get("discount") or 0)))
+    net_fee = max(0.0, total_fee - discount)
+    paid_raw = data.get("paid_amount")
+    paid_amount = net_fee if paid_raw is None else max(0.0, min(net_fee, float(paid_raw or 0)))
+    ref_by = str(data.get("ref_by") or "Self").strip() or "Self"
+    lab_no = str(data.get("lab_no") or "").strip() or next_lab_no()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    today_dmy = datetime.now().strftime("%d-%m-%Y")
+
+    cur.execute("INSERT OR IGNORE INTO doctors (name, created_at) VALUES (?, ?)", (ref_by, now_str))
+    cur.execute(
+        """
+        INSERT INTO lab_orders (
+            lab_no, patient_name, age_text, gender, phone, ref_by, specimen,
+            collection_date, reporting_date, total_fee, discount, paid_amount, status, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
+        """,
+        (
+            lab_no,
+            patient_name,
+            str(data.get("age_text") or "").strip(),
+            str(data.get("gender") or "Male").strip(),
+            str(data.get("phone") or "").strip(),
+            ref_by,
+            str(data.get("specimen") or "Blood").strip(),
+            str(data.get("collection_date") or today_dmy).strip(),
+            str(data.get("reporting_date") or today_dmy).strip(),
+            total_fee,
+            discount,
+            paid_amount,
+            actor or "admin",
+            now_str,
+        ),
+    )
+    order_id = cur.lastrowid
+
+    for tinfo in selected_tests:
+        params = cur.execute(
+            "SELECT * FROM test_parameters WHERE test_id = ? ORDER BY sort_order",
+            (tinfo["id"],),
+        ).fetchall()
+        for p in params:
+            cur.execute(
+                """
+                INSERT INTO order_results (
+                    order_id, test_id, test_name, layout_type, test_note,
+                    param_name, result_value, unit, normal_range, flag, sort_order
+                ) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, '', ?)
+                """,
+                (
+                    order_id,
+                    tinfo["id"],
+                    tinfo["test_name"],
+                    tinfo.get("layout_type") or "standard",
+                    tinfo.get("default_note") or "",
+                    p["param_name"],
+                    p["unit"] or "",
+                    p["normal_range"] or "",
+                    p["sort_order"] or 1,
+                ),
+            )
+    conn.commit()
+    conn.close()
+    log_activity("booking", f"New Booking: {lab_no}", f"{patient_name} | Net: Rs. {net_fee:,.0f}", actor)
+    return {"id": order_id, "lab_no": lab_no, "total_fee": total_fee, "net_fee": net_fee, "paid_amount": paid_amount}
+
+
+def save_results_bulk(order_id, results_list, status="Completed", actor="admin"):
+    conn = get_conn()
+    cur = conn.cursor()
+    ord_row = cur.execute("SELECT lab_no, patient_name FROM lab_orders WHERE id = ?", (int(order_id),)).fetchone()
+    if not ord_row:
+        conn.close()
+        raise ValueError("Order not found.")
+    for item in (results_list or []):
+        rid = int(item.get("id"))
+        val = str(item.get("result_value") or "").strip()
+        pmeta = cur.execute(
+            """
+            SELECT p.min_val, p.max_val
+            FROM order_results r
+            LEFT JOIN test_parameters p ON p.test_id = r.test_id AND p.param_name = r.param_name
+            WHERE r.id = ? AND r.order_id = ?
+            """,
+            (rid, int(order_id)),
+        ).fetchone()
+        flag = str(item.get("flag") or "").strip()
+        if not flag and pmeta:
+            flag = auto_flag_value(val, pmeta["min_val"], pmeta["max_val"])
+        elif pmeta and val:
+            # Server-authoritative recalculation when numeric bounds exist
+            calc = auto_flag_value(val, pmeta["min_val"], pmeta["max_val"])
+            if calc:
+                flag = calc
+        cur.execute(
+            "UPDATE order_results SET result_value = ?, flag = ? WHERE id = ? AND order_id = ?",
+            (val, flag, rid, int(order_id)),
+        )
+    final_status = "Pending" if status == "Pending" else "Completed"
+    cur.execute("UPDATE lab_orders SET status = ? WHERE id = ?", (final_status, int(order_id)))
+    conn.commit()
+    conn.close()
+    log_activity("result", f"Results Saved: {ord_row['lab_no']}", f"{ord_row['patient_name']} | Status: {final_status}", actor)
+    return {"ok": True, "status": final_status}
+
+
+def delete_order_record(order_id, actor="admin"):
+    conn = get_conn()
+    row = conn.execute("SELECT lab_no, patient_name FROM lab_orders WHERE id = ?", (int(order_id),)).fetchone()
+    if not row:
+        conn.close()
+        raise ValueError("Order not found.")
+    conn.execute("DELETE FROM lab_orders WHERE id = ?", (int(order_id),))
+    conn.commit()
+    conn.close()
+    log_activity("order", f"Order Deleted: {row['lab_no']}", row["patient_name"], actor)
+    return {"ok": True}
+
+
+def get_tests_catalog():
+    conn = get_conn()
+    tests = [dict(r) for r in conn.execute("SELECT * FROM test_catalog ORDER BY test_name").fetchall()]
+    params = [dict(r) for r in conn.execute("SELECT * FROM test_parameters ORDER BY test_id, sort_order").fetchall()]
+    conn.close()
+    by_test = {}
+    for p in params:
+        by_test.setdefault(p["test_id"], []).append(p)
+    for t in tests:
+        t["parameters"] = by_test.get(t["id"], [])
+    return tests
+
+
+def save_test_full(test_id, data, actor="admin"):
+    code = str(data.get("test_code") or "").strip().upper()
+    name = str(data.get("test_name") or "").strip()
+    category = str(data.get("category") or "General").strip()
+    fee = max(0.0, float(data.get("fee") or 0))
+    layout = str(data.get("layout_type") or "standard").strip()
+    note = str(data.get("default_note") or "").strip()
+    params = data.get("parameters") or []
+    if not code or not name:
+        raise ValueError("Test code and test name are required.")
+
+    conn = get_conn()
+    cur = conn.cursor()
+    if test_id:
+        cur.execute(
+            "UPDATE test_catalog SET test_code=?, test_name=?, category=?, fee=?, layout_type=?, default_note=? WHERE id=?",
+            (code, name, category, fee, layout, note, int(test_id)),
+        )
+        tid = int(test_id)
+        cur.execute("DELETE FROM test_parameters WHERE test_id = ?", (tid,))
+        action_ttl = f"Test Updated: {name}"
+    else:
+        cur.execute(
+            "INSERT INTO test_catalog (test_code, test_name, category, fee, layout_type, default_note) VALUES (?, ?, ?, ?, ?, ?)",
+            (code, name, category, fee, layout, note),
+        )
+        tid = cur.lastrowid
+        action_ttl = f"Test Created: {name}"
+
+    for idx, p in enumerate(params, start=1):
+        pname = str(p.get("param_name") or "").strip()
+        if not pname:
+            continue
+        mn = float(p["min_val"]) if str(p.get("min_val") or "").strip() != "" else None
+        mx = float(p["max_val"]) if str(p.get("max_val") or "").strip() != "" else None
+        cur.execute(
+            "INSERT INTO test_parameters (test_id, param_name, unit, normal_range, min_val, max_val, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (tid, pname, str(p.get("unit") or "").strip(), str(p.get("normal_range") or "").strip(), mn, mx, idx),
+        )
+    conn.commit()
+    conn.close()
+    log_activity("catalog", action_ttl, f"Code: {code} | Rs. {fee:,.0f}", actor)
+    return {"id": tid}
+
+
+def delete_test_record(test_id, actor="admin"):
+    conn = get_conn()
+    row = conn.execute("SELECT test_name FROM test_catalog WHERE id = ?", (int(test_id),)).fetchone()
+    conn.execute("DELETE FROM test_catalog WHERE id = ?", (int(test_id),))
+    conn.commit()
+    conn.close()
+    log_activity("catalog", f"Test Deleted: {row['test_name'] if row else test_id}", "", actor)
+    return {"ok": True}
+
+
+def get_lab_settings():
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM lab_settings WHERE id = 1").fetchone()
+    conn.close()
+    if not row:
+        return {}
+    s = dict(row)
+    try:
+        s["signers"] = json.loads(s.get("signers_json") or "[]")
+    except Exception:
+        s["signers"] = []
+    return s
+
+
+def save_lab_settings(data, actor="admin"):
+    signers = [s for s in (data.get("signers") or []) if str(s.get("name") or "").strip()]
+    vfx = str(data.get("visual_effects") or "Full")
+    if vfx not in ("Full", "Light", "Off"):
+        vfx = "Full"
+    conn = get_conn()
+    conn.execute(
+        """
+        UPDATE lab_settings
+        SET lab_name=?, tagline=?, address=?, phone=?, logo_path=?, footer_note=?,
+            show_header=?, top_margin_mm=?, signers_json=?, monthly_target=?, visual_effects=?, sound_enabled=?
+        WHERE id=1
+        """,
+        (
+            str(data.get("lab_name") or "").strip(),
+            str(data.get("tagline") or "").strip(),
+            str(data.get("address") or "").strip(),
+            str(data.get("phone") or "").strip(),
+            str(data.get("logo_path") or "").strip(),
+            str(data.get("footer_note") or "").strip(),
+            1 if data.get("show_header", 1) else 0,
+            max(8, int(data.get("top_margin_mm") or 12)),
+            json.dumps(signers),
+            max(1000.0, float(data.get("monthly_target") or 50000)),
+            vfx,
+            1 if data.get("sound_enabled", 1) else 0,
+        ),
+    )
+    conn.commit()
+    conn.close()
+    log_activity("settings", "Lab Settings Updated", f"VFX: {vfx}", actor)
+    return {"ok": True}
+
+
+def get_users_list():
+    conn = get_conn()
+    rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT id, username, full_name, role, is_active, COALESCE(must_change_password, 0) AS must_change_password, COALESCE(created_at, '') AS created_at FROM users ORDER BY id"
+        ).fetchall()
+    ]
+    conn.close()
+    return rows
+
+
+def save_user_record(username, full_name, password, role="Operator", actor="admin"):
+    clean_u = str(username or "").strip()
+    clean_f = str(full_name or "").strip()
+    clean_p = str(password or "").strip()
+    clean_r = "Admin" if role == "Admin" else "Operator"
+    if not clean_u or not clean_f or not clean_p:
+        raise ValueError("Username, full name, and password are required.")
+    if len(clean_p) < 6:
+        raise ValueError("Password must be at least 6 characters.")
+    conn = get_conn()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn.execute(
+        """
+        INSERT INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at)
+        VALUES (?, ?, ?, ?, 1, 0, ?)
+        ON CONFLICT(username) DO UPDATE SET
+            full_name = excluded.full_name,
+            password_hash = excluded.password_hash,
+            role = excluded.role,
+            is_active = 1,
+            must_change_password = 0
+        """,
+        (clean_u, clean_f, hash_pw(clean_p), clean_r, now_str),
+    )
+    conn.commit()
+    conn.close()
+    log_activity("user", f"User Saved: {clean_u}", f"Role: {clean_r}", actor)
+    return {"ok": True}
+
+
+def approve_user(user_id, actor="admin"):
+    conn = get_conn()
+    row = conn.execute("SELECT username FROM users WHERE id = ?", (int(user_id),)).fetchone()
+    if not row:
+        conn.close()
+        raise ValueError("User not found.")
+    conn.execute("UPDATE users SET is_active = 1 WHERE id = ?", (int(user_id),))
+    conn.commit()
+    conn.close()
+    log_activity("user", f"Account Approved: {row['username']}", "Staff login enabled by Admin", actor)
+    return {"ok": True}
+
+
+def toggle_user_active(user_id, actor="admin"):
+    conn = get_conn()
+    row = conn.execute("SELECT username, is_active FROM users WHERE id = ?", (int(user_id),)).fetchone()
+    if not row:
+        conn.close()
+        raise ValueError("User not found.")
+    if row["username"] == "admin":
+        conn.close()
+        raise ValueError("Primary 'admin' account cannot be disabled.")
+    nxt = 0 if row["is_active"] else 1
+    conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (nxt, int(user_id)))
+    conn.commit()
+    conn.close()
+    log_activity("user", f"User {'Enabled' if nxt else 'Disabled'}: {row['username']}", "", actor)
+    return {"ok": True, "is_active": nxt}
+
+
+def delete_user_record(user_id, actor="admin"):
+    conn = get_conn()
+    row = conn.execute("SELECT username FROM users WHERE id = ?", (int(user_id),)).fetchone()
+    if row and row["username"] == "admin":
+        conn.close()
+        raise ValueError("Primary 'admin' account cannot be deleted.")
+    conn.execute("DELETE FROM users WHERE id = ?", (int(user_id),))
+    conn.commit()
+    conn.close()
+    log_activity("user", f"User Deleted: {row['username'] if row else user_id}", "", actor)
+    return {"ok": True}
+
+
+def activate_license_key(key_value, actor="admin"):
+    valid, msg = validate_license_key(key_value)
+    if not valid:
+        return {"ok": False, "message": msg}
+    clean_key = str(key_value or "").strip().upper()
+    conn = get_conn()
+    conn.execute("UPDATE lab_settings SET active_license_key = ? WHERE id = 1", (clean_key,))
+    conn.commit()
+    conn.close()
+    log_activity("key", f"License Activated: {clean_key}", msg, actor)
+    return {"ok": True, "message": msg, "license_key": clean_key}
+
+
+def get_license_status():
+    conn = get_conn()
+    srow = conn.execute("SELECT COALESCE(active_license_key, '') AS k FROM lab_settings WHERE id = 1").fetchone()
+    active_key = srow["k"] if srow else ""
+    total_keys = conn.execute("SELECT COUNT(*) AS c FROM license_keys").fetchone()["c"]
+    conn.close()
+    if not active_key:
+        return {"activated": False, "key": "", "message": "Demo Mode (No key activated)", "total_keys": total_keys}
+    valid, msg = validate_license_key(active_key)
+    return {"activated": valid, "key": active_key, "message": msg, "total_keys": total_keys}
+
+
+def export_orders_csv_text(q="", status="ALL"):
+    orders = get_orders_list(q=q, status=status, limit=0)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Lab ID", "Patient Name", "Age", "Gender", "Phone", "Ref By", "Specimen", "Reporting Date", "Gross Fee", "Discount", "Net Fee", "Paid", "Due", "Status"])
+    for o in orders:
+        gross = float(o.get("total_fee") or 0)
+        disc = float(o.get("discount") or 0)
+        net = max(0.0, gross - disc)
+        paid = float(o.get("paid_amount") or 0)
+        due = max(0.0, net - paid)
+        writer.writerow([
+            o.get("lab_no", ""), o.get("patient_name", ""), o.get("age_text", ""), o.get("gender", ""),
+            o.get("phone", ""), o.get("ref_by", ""), o.get("specimen", ""), o.get("reporting_date", ""),
+            f"{gross:.0f}", f"{disc:.0f}", f"{net:.0f}", f"{paid:.0f}", f"{due:.0f}", o.get("status", ""),
+        ])
+    return buf.getvalue()
+
+
+def export_doctors_csv_text():
+    docs = get_all_doctors()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Doctor Name", "Qualification", "Specialty", "Clinic", "City", "Phone", "PMDC", "Status", "Commission %", "Referrals", "Total Billed", "Commission Earned"])
+    for d in docs:
+        writer.writerow([
+            d.get("name", ""), d.get("qualification", ""), d.get("specialty", ""), d.get("clinic_name", ""),
+            d.get("city", ""), d.get("phone", ""), d.get("pmdc_no", ""), d.get("status", "Active"),
+            d.get("commission_pct", 0), d.get("referral_count", 0), f"{float(d.get('total_billed') or 0):.0f}",
+            f"{float(d.get('commission_earned') or 0):.0f}",
+        ])
+    return buf.getvalue()

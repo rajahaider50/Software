@@ -88,7 +88,7 @@ export function HistoryView({
     <PageTransition pageKey="history">
       <AnimatedPageHeader
         title="Reports History & Cash Ledger"
-        subtitle="Search patient bookings, export A4 diagnostic reports or 80mm thermal receipts, and back up the SQLite database."
+        subtitle="Search patient bookings, export A4 diagnostic reports or 80mm thermal receipts, and back up SQLite."
         action={
           <>
             <TactileButton variant="secondary" onClick={handleBackup}>
@@ -107,34 +107,34 @@ export function HistoryView({
         <motion.div
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"
+          className="flex items-center gap-2 rounded-[14px] border border-[#067647]/25 bg-[#E6F6EE] px-4 py-2.5 text-sm font-medium text-[#067647]"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{notice}</span>
         </motion.div>
       ) : null}
 
-      <GlassPanel>
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/75 pb-4">
+      <GlassPanel solid>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D6E8EB] pb-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative w-72">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#4A6670]" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search Name, Lab ID, Doctor..."
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white/90 pr-3 pl-9 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
+                className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white pr-3 pl-9 text-sm text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+            <div className="flex items-center gap-1 rounded-[12px] bg-[#F4FAFB] p-1">
               {(['ALL', 'Pending', 'Completed'] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    statusFilter === st ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  className={`cursor-pointer rounded-[10px] px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    statusFilter === st ? 'bg-[#09677E] text-white' : 'text-[#4A6670] hover:text-[#0B3B45]'
                   }`}
                 >
                   {st === 'ALL' ? 'All Orders' : st}
@@ -143,22 +143,22 @@ export function HistoryView({
             </div>
           </div>
 
-          <div className="font-mono-num flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-700">
+          <div className="font-mono-num flex flex-wrap items-center gap-4 text-xs font-semibold text-[#0B3B45]">
             <span>Net Billing: Rs. {totals.net.toLocaleString()}</span>
-            <span className="text-emerald-700">Received: Rs. {totals.paid.toLocaleString()}</span>
-            <span className="text-amber-700">Pending Due: Rs. {totals.due.toLocaleString()}</span>
+            <span className="text-[#067647]">Received: Rs. {totals.paid.toLocaleString()}</span>
+            <span className="text-[#8A5300]">Pending Due: Rs. {totals.due.toLocaleString()}</span>
           </div>
         </div>
 
         <div className="mt-4 overflow-x-auto">
           {loading ? (
-            <div className="h-56 animate-pulse rounded-xl bg-white/50" />
+            <div className="h-56 animate-pulse rounded-xl bg-[#F4FAFB]" />
           ) : filtered.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">No matching orders found.</div>
+            <div className="py-12 text-center text-sm text-[#4A6670]">No matching orders found.</div>
           ) : (
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                <tr className="border-b border-[#D6E8EB] text-xs font-semibold text-[#4A6670]">
                   <th className="py-2.5 pr-3">Lab ID</th>
                   <th className="py-2.5 pr-3">Date</th>
                   <th className="py-2.5 pr-3">Patient</th>
@@ -170,48 +170,48 @@ export function HistoryView({
                   <th className="py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200/60">
+              <tbody className="divide-y divide-[#D6E8EB]/60">
                 {filtered.map((o) => {
                   const net = Math.max(0, Number(o.total_fee || 0) - Number(o.discount || 0));
                   return (
-                    <tr key={o.id} className="transition-colors hover:bg-white/60">
-                      <td className="font-mono-num py-2.5 pr-3 font-semibold text-[#0B2545]">{o.lab_no}</td>
-                      <td className="font-mono-num py-2.5 pr-3 text-xs text-slate-600">{o.reporting_date}</td>
-                      <td className="py-2.5 pr-3 font-medium text-slate-900">{o.patient_name}</td>
-                      <td className="py-2.5 pr-3 text-slate-600">{o.ref_by || 'Self'}</td>
-                      <td className="font-mono-num py-2.5 pr-3 text-right text-slate-800">Rs. {net.toLocaleString()}</td>
-                      <td className="font-mono-num py-2.5 pr-3 text-right text-emerald-700">
+                    <tr key={o.id} className="h-11 transition-colors hover:bg-[#F4FAFB]">
+                      <td className="font-mono-num py-2.5 pr-3 font-semibold text-[#09677E]">{o.lab_no}</td>
+                      <td className="font-mono-num py-2.5 pr-3 text-xs text-[#4A6670]">{o.reporting_date}</td>
+                      <td className="py-2.5 pr-3 font-medium text-[#0B3B45]">{o.patient_name}</td>
+                      <td className="py-2.5 pr-3 text-[#4A6670]">{o.ref_by || 'Self'}</td>
+                      <td className="font-mono-num py-2.5 pr-3 text-right text-[#0B3B45]">Rs. {net.toLocaleString()}</td>
+                      <td className="font-mono-num py-2.5 pr-3 text-right font-medium text-[#067647]">
                         Rs. {Number(o.paid_amount || 0).toLocaleString()}
                       </td>
                       <td className="py-2.5 pr-3">
                         <StatusIndicator status={o.status} />
                       </td>
-                      <td className="py-2.5 pr-3 text-xs text-slate-500">{o.created_by}</td>
+                      <td className="py-2.5 pr-3 text-xs text-[#4A6670]">{o.created_by}</td>
                       <td className="py-2.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => onOpenOrder(o.id)}
                             title="Enter / Edit Results"
-                            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                            className="cursor-pointer rounded-[10px] border border-[#D6E8EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#0B3B45] hover:bg-[#F4FAFB]"
                           >
-                            <ClipboardEdit className="inline h-3.5 w-3.5 mr-1" />
+                            <ClipboardEdit className="mr-1 inline h-3.5 w-3.5" />
                             Results
                           </button>
                           <button
                             type="button"
                             onClick={() => handlePrintReport(o.id)}
                             title="Download A4 Lab Report PDF"
-                            className="cursor-pointer rounded-lg bg-[#0B2545] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#133863]"
+                            className="cursor-pointer rounded-[10px] bg-[#09677E] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#06333F]"
                           >
-                            <FileText className="inline h-3.5 w-3.5 mr-1" />
+                            <FileText className="mr-1 inline h-3.5 w-3.5" />
                             Report
                           </button>
                           <button
                             type="button"
                             onClick={() => handlePrintReceipt(o.id)}
                             title="Download 80mm Receipt PDF"
-                            className="cursor-pointer rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
+                            className="cursor-pointer rounded-[10px] border border-[#D6E8EB] bg-white p-1.5 text-[#0B3B45] hover:bg-[#F4FAFB]"
                             aria-label="Download receipt"
                           >
                             <Printer className="h-3.5 w-3.5" />
@@ -221,7 +221,7 @@ export function HistoryView({
                               type="button"
                               onClick={() => handleDeleteOrder(o.id)}
                               title="Delete Order"
-                              className="cursor-pointer rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                              className="cursor-pointer rounded-lg p-1.5 text-[#B42318] hover:bg-[#FEECEB]"
                               aria-label="Delete order"
                             >
                               <Trash2 className="h-3.5 w-3.5" />

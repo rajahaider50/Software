@@ -1,17 +1,90 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/figtree-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/figtree-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/figtree-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/figtree-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-body: 'DM Sans', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --hc-primary: #09677e;
+    --hc-night: #06333f;
+    --hc-ink: #0b3b45;
+    --hc-ink-soft: #4a6670;
+    --hc-aqua: #22b3be;
+    --hc-aqua-soft: #e3f6f8;
+    --hc-coral: #fd7c41;
+    --hc-coral-ink: #3a1605;
+    --hc-coral-text: #b8481a;
+    --hc-gold: #f8bc3c;
+    --hc-canvas: #f4fafb;
+    --hc-surface: #ffffff;
+    --hc-border: #d6e8eb;
+    --hc-success: #067647;
+    --hc-success-soft: #e6f6ee;
+    --hc-warning: #8a5300;
+    --hc-warning-soft: #fff4db;
+    --hc-high: #b42318;
+    --hc-high-soft: #feeceb;
+    --hc-low: #1d4ed8;
+    --hc-low-soft: #eaf0ff;
+
+    --font-display: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-body: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
   }
 
   html,
   body {
     font-family: var(--font-body);
-    background-color: #f1f5f9;
-    color: #0f172a;
+    background-color: var(--hc-canvas);
+    color: var(--hc-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -30,29 +103,217 @@
   }
 }
 
+/* Glass is ONLY for navigation shell, popovers, modals & hero KPI cards */
 .glass-surface {
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
   border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 10px 30px -12px rgba(11, 37, 69, 0.08);
+  box-shadow: 0 12px 32px rgba(6, 51, 63, 0.1);
+}
+
+.solid-panel {
+  background: #ffffff;
+  border: 1px solid #d6e8eb;
+  box-shadow: 0 4px 16px rgba(6, 51, 63, 0.05);
 }
 
 .glass-sidebar {
-  background: linear-gradient(180deg, rgba(11, 37, 69, 0.96) 0%, rgba(15, 45, 82, 0.94) 55%, rgba(12, 74, 110, 0.95) 100%);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: linear-gradient(180deg, #06333f 0%, #09677e 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .glass-topbar {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-bottom: 1px solid #d6e8eb;
+}
+
+.aurora-blob {
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(80px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.aurora-aqua {
+  width: 560px;
+  height: 560px;
+  top: -160px;
+  right: -120px;
+  background: radial-gradient(circle, rgba(34, 179, 190, 0.24) 0%, rgba(34, 179, 190, 0) 70%);
+  animation: auroraDriftA 22s ease-in-out infinite alternate;
+}
+
+.aurora-coral {
+  width: 500px;
+  height: 500px;
+  bottom: -180px;
+  left: -100px;
+  background: radial-gradient(circle, rgba(253, 124, 65, 0.16) 0%, rgba(253, 124, 65, 0) 70%);
+  animation: auroraDriftB 26s ease-in-out infinite alternate;
+}
+
+@keyframes auroraDriftA {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-45px, 35px, 0) scale(1.06);
+  }
+}
+
+@keyframes auroraDriftB {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(40px, -30px, 0) scale(1.05);
+  }
+}
+
+/* Layered 3.2s Brand Intro animations */
+@keyframes hcDropRoof {
+  0% {
+    opacity: 0;
+    transform: translateY(-40px);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes hcSlideLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes hcSlideRight {
+  0% {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes hcPopHeart {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.09);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes hcWipeSwoosh {
+  0% {
+    opacity: 1;
+    clip-path: inset(100% 0 0 0);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes hcWipeWordmark {
+  0% {
+    opacity: 1;
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes hcFadeTagline {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hc-layer-roof {
+  opacity: 0;
+  animation: hcDropRoof 700ms 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.hc-layer-hand-l {
+  opacity: 0;
+  animation: hcSlideLeft 700ms 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.hc-layer-hand-r {
+  opacity: 0;
+  animation: hcSlideRight 700ms 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.hc-layer-heart {
+  opacity: 0;
+  animation: hcPopHeart 650ms 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.hc-layer-swoosh {
+  opacity: 0;
+  animation: hcWipeSwoosh 500ms 1500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.hc-layer-wordmark {
+  opacity: 0;
+  animation: hcWipeWordmark 600ms 1900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.hc-layer-tagline {
+  opacity: 0;
+  animation: hcFadeTagline 500ms 2300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ecgTrace {
+  0% {
+    stroke-dashoffset: 340;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ecg-path {
+  stroke-dasharray: 340;
+  stroke-dashoffset: 340;
+  animation: ecgTrace 3.6s linear infinite;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Visual effects levels (Full / Light / Off) */
+body[data-vfx="Light"] .aurora-blob {
+  animation: none !important;
+  opacity: 0.45;
+}
+body[data-vfx="Off"] .aurora-blob {
+  display: none !important;
+}
+body[data-vfx="Off"] .glass-surface,
+body[data-vfx="Off"] .glass-topbar {
+  backdrop-filter: none !important;
+  background: #ffffff !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

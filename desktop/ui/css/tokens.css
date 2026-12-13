@@ -1,0 +1,177 @@
+/* Homigo Care — Diagnostic Lab Suite Design System Tokens (Zero-CDN Offline) */
+
+@font-face {
+  font-family: "Figtree";
+  src: url("../fonts/figtree-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("../fonts/figtree-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("../fonts/figtree-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("../fonts/figtree-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Core Palette (60-30-10 rule) */
+  --hc-primary: #09677E;
+  --hc-night: #06333F;
+  --hc-ink: #0B3B45;
+  --hc-ink-soft: #4A6670;
+  --hc-aqua: #22B3BE;
+  --hc-aqua-soft: #E3F6F8;
+  --hc-coral: #FD7C41;
+  --hc-coral-ink: #3A1605;
+  --hc-coral-text: #B8481A;
+  --hc-gold: #F8BC3C;
+  --hc-canvas: #F4FAFB;
+  --hc-surface: #FFFFFF;
+  --hc-border: #D6E8EB;
+
+  /* Clinical & Semantic Badges */
+  --hc-success: #067647;
+  --hc-success-soft: #E6F6EE;
+  --hc-warning: #8A5300;
+  --hc-warning-soft: #FFF4DB;
+  --hc-high: #B42318;
+  --hc-high-soft: #FEECEB;
+  --hc-low: #1D4ED8;
+  --hc-low-soft: #EAF0FF;
+
+  /* Typography */
+  --font-sans: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+
+  /* Shape Radii */
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+  --r-pill: 9999px;
+
+  /* Motion */
+  --ease-out: ease-out;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Layout */
+  --sidebar-w: 248px;
+  --topbar-h: 64px;
+  --page-pad: 24px;
+  --gap: 16px;
+  --btn-h: 42px;
+  --btn-sm-h: 34px;
+  --input-h: 40px;
+
+  /* Elevation & Glass */
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-bg-strong: rgba(255, 255, 255, 0.84);
+  --glass-blur: blur(24px);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.85);
+  --shadow-glass: 0 12px 32px rgba(6, 51, 63, 0.10);
+  --shadow-card: 0 4px 16px rgba(6, 51, 63, 0.05);
+  --shadow-modal: 0 24px 64px rgba(6, 51, 63, 0.22);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--hc-canvas);
+  color: var(--hc-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visual effects levels */
+body[data-vfx="Light"] .aurora-blob {
+  animation: none !important;
+  opacity: 0.45;
+}
+body[data-vfx="Light"] .cursor-glow,
+body[data-vfx="Light"] .cursor-dot,
+body[data-vfx="Off"] .aurora-blob,
+body[data-vfx="Off"] .noise-layer,
+body[data-vfx="Off"] .cursor-glow,
+body[data-vfx="Off"] .cursor-dot {
+  display: none !important;
+}
+body[data-vfx="Off"] .glass-surface,
+body[data-vfx="Off"] .topbar,
+body[data-vfx="Off"] .kpi-card,
+body[data-vfx="Off"] .modal-box {
+  backdrop-filter: none !important;
+  background: var(--hc-surface) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .cursor-glow,
+  .cursor-dot {
+    display: none !important;
+  }
+}

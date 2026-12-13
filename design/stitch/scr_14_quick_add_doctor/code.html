@@ -1,0 +1,172 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-14 Quick Add Doctor — Homigo Care</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#09677E',
+        'ink': '#0B3B45',
+        'ink-soft': '#4A6670',
+        'aqua': '#22B3BE',
+        'coral': '#FD7C41',
+        'coral-text': '#B8481A',
+        'gold': '#F8BC3C',
+        'night': '#06333F',
+        'canvas': '#F4FAFB',
+        'surface': '#FFFFFF',
+        'border': '#D6E8EB',
+        'success': '#067647',
+        'success-soft': '#E6F6EE',
+        'warning': '#8A5300',
+        'warning-soft': '#FFF4DB',
+        'high': '#B42318',
+        'high-soft': '#FEECEB',
+        'low': '#1D4ED8',
+        'low-soft': '#EAF0FF',
+      },
+      borderRadius: {
+        'sm': '10px',
+        'md': '14px',
+        'lg': '20px',
+        'xl': '28px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'xxl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Figtree"', 'sans-serif'],
+        'title': ['"Figtree"', 'sans-serif'],
+        'body': ['"Figtree"', 'sans-serif'],
+        'label': ['"Figtree"', 'sans-serif'],
+      },
+      fontSize: {
+        'display': ['32px', { lineHeight: '1.15', fontWeight: '700' }],
+        'title': ['20px', { lineHeight: '1.3', fontWeight: '650' }],
+        'body': ['14px', { lineHeight: '1.5', fontWeight: '450' }],
+        'label': ['12px', { lineHeight: '1.3', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'press': '100ms',
+        'hover': '160ms',
+        'page': '280ms',
+        'count-up': '900ms',
+      },
+      transitionTimingFunction: {
+        'press': 'ease-out',
+        'hover': 'ease-out',
+        'page': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'count-up': 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; font-variation-settings: 'wght' 350; }
+    [hidden] { display: none !important; }
+    @keyframes modalRise { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .animate-modal-rise { animation: modalRise 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @media (prefers-reduced-motion: reduce) { .animate-modal-rise { animation: none !important; } }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-canvas text-ink font-body relative overflow-hidden flex items-center justify-center p-xl" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Blurred Patient Booking Backdrop -->
+  <div class="pointer-events-none fixed inset-0 z-0 flex blur-md opacity-60" aria-hidden="true">
+    <div class="w-[248px] bg-gradient-to-b from-night to-primary"></div>
+    <div class="flex-1 bg-canvas p-xl grid grid-cols-12 gap-lg">
+      <div class="col-span-5 rounded-lg bg-surface h-[680px]"></div>
+      <div class="col-span-7 flex flex-col gap-lg">
+        <div class="h-[220px] rounded-lg bg-surface"></div>
+        <div class="h-[220px] rounded-lg bg-surface"></div>
+        <div class="h-[140px] rounded-lg bg-surface/80"></div>
+      </div>
+    </div>
+  </div>
+  <div class="pointer-events-none fixed inset-0 bg-night/30 backdrop-blur-sm z-0" aria-hidden="true"></div>
+
+  <main class="relative z-10 flex flex-wrap items-center justify-center gap-xl animate-modal-rise">
+
+    <!-- 520px Wide Glass Modal: Add Referring Doctor -->
+    <section class="w-[520px] max-w-full rounded-xl bg-surface/95 backdrop-blur-2xl border border-surface shadow-[0_28px_70px_rgba(6,51,63,0.28),inset_0_1px_0_rgba(255,255,255,0.95)] p-xl flex flex-col gap-lg">
+      <header class="flex items-center justify-between pb-sm border-b border-border">
+        <div class="flex items-center gap-sm">
+          <span class="w-[34px] h-[34px] rounded-md bg-aqua/15 text-primary flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">stethoscope</span>
+          </span>
+          <h1 class="font-title text-title text-ink" data-design-text-token="title">Add Referring Doctor</h1>
+        </div>
+        <span class="font-label text-label text-ink-soft">Enter saves · Esc cancels</span>
+      </header>
+
+      <form class="grid grid-cols-1 sm:grid-cols-2 gap-md" onsubmit="return false;">
+        <!-- Required-field validation example -->
+        <label class="flex flex-col gap-xs sm:col-span-2">
+          <span class="font-label text-label text-ink">Doctor Name *</span>
+          <input type="text" value placeholder="e.g. Dr. Salman Haider" aria-invalid="true" class="h-[40px] px-md rounded-sm bg-high-soft/35 border border-aqua ring-4 ring-aqua/20 text-ink font-body text-body focus:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
+          <span role="alert" class="font-label text-label text-high flex items-center gap-xs">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">error</span>
+            Doctor Name is required
+          </span>
+        </label>
+
+        <label class="flex flex-col gap-xs">
+          <span class="font-label text-label text-ink">Qualification</span>
+          <input type="text" value="MBBS" class="h-[40px] px-md rounded-sm bg-surface border border-border text-ink font-body text-body focus:border-aqua focus:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
+        </label>
+
+        <label class="flex flex-col gap-xs">
+          <span class="font-label text-label text-ink">Specialty</span>
+          <input type="text" placeholder="e.g. General Physician" class="h-[40px] px-md rounded-sm bg-surface border border-border text-ink font-body text-body focus:border-aqua focus:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
+        </label>
+
+        <label class="flex flex-col gap-xs sm:col-span-2">
+          <span class="font-label text-label text-ink">Clinic / Hospital</span>
+          <input type="text" placeholder="e.g. Garden Town Clinic" class="h-[40px] px-md rounded-sm bg-surface border border-border text-ink font-body text-body focus:border-aqua focus:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
+        </label>
+
+        <label class="flex flex-col gap-xs">
+          <span class="font-label text-label text-ink">Phone</span>
+          <input type="tel" placeholder="03XX-XXXXXXX" class="h-[40px] px-md rounded-sm bg-surface border border-border text-ink font-body text-body tabular-nums focus:border-aqua focus:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
+        </label>
+
+        <label class="flex flex-col gap-xs">
+          <span class="font-label text-label text-ink">Commission (%)</span>
+          <input type="text" value="10" class="h-[40px] px-md rounded-sm bg-surface border border-border text-ink font-body text-body tabular-nums focus:border-aqua focus:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
+        </label>
+      </form>
+
+      <footer class="flex items-center justify-end gap-sm pt-sm border-t border-border">
+        <button type="button" class="h-[40px] px-lg rounded-md bg-surface border border-border text-ink font-label text-label hover:bg-canvas">Cancel</button>
+        <button type="button" class="h-[40px] px-lg rounded-md bg-coral text-night font-label text-label shadow-[0_8px_20px_rgba(253,124,65,0.28)]">Save &amp; Select Doctor</button>
+      </footer>
+    </section>
+
+    <!-- Post-save highlight preview -->
+    <aside class="w-[300px] max-w-full rounded-lg bg-surface/95 backdrop-blur-xl border border-surface p-lg shadow-[0_20px_50px_rgba(6,51,63,0.20)] flex flex-col gap-sm">
+      <span class="font-label text-label text-primary uppercase">After Save State</span>
+      <p class="font-body text-[13px] text-ink-soft">New doctor is auto-selected in Patient Booking with a brief aqua highlight:</p>
+      <div class="p-sm rounded-sm bg-aqua/15 border border-aqua ring-4 ring-aqua/20 flex items-center justify-between">
+        <span class="font-body text-[13px] font-semibold text-ink">Dr. Salman Haider (MBBS)</span>
+        <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">check_circle</span>
+      </div>
+    </aside>
+
+  </main>
+
+
+</body></html>

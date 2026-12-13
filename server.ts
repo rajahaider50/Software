@@ -19,10 +19,86 @@ const db = new Database(DB_PATH);
 db.pragma('foreign_keys = ON');
 
 function hashPw(password: string): string {
+  const salt = crypto.randomBytes(16);
+  const dk = crypto.scryptSync(Buffer.from(password, 'utf8'), salt, 32, { N: 16384, r: 8, p: 1 });
+  return `scrypt$${salt.toString('hex')}$${dk.toString('hex')}`;
+}
+
+function legacySha256(password: string): string {
   return crypto.createHash('sha256').update(password, 'utf8').digest('hex');
 }
 
+function verifyPw(password: string, storedHash: string): { ok: boolean; needsUpgrade: boolean } {
+  if (!storedHash) return { ok: false, needsUpgrade: false };
+  if (storedHash.startsWith('scrypt$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3) return { ok: false, needsUpgrade: false };
+    try {
+      const salt = Buffer.from(parts[1], 'hex');
+      const expected = Buffer.from(parts[2], 'hex');
+      const dk = crypto.scryptSync(Buffer.from(password, 'utf8'), salt, expected.length, { N: 16384, r: 8, p: 1 });
+      return { ok: dk.length === expected.length && crypto.timingSafeEqual(dk, expected), needsUpgrade: false };
+    } catch {
+      return { ok: false, needsUpgrade: false };
+    }
+  }
+  const expectedLegacy = Buffer.from(legacySha256(password), 'utf8');
+  const storedBuf = Buffer.from(storedHash, 'utf8');
+  const ok = expectedLegacy.length === storedBuf.length && crypto.timingSafeEqual(expectedLegacy, storedBuf);
+  return { ok, needsUpgrade: ok };
+}
+
+function formatNow(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function formatDateAdd(days: number, hours: number): string {
+  const d = new Date(Date.now() + days * 86400000 + hours * 3600000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function backupBeforeMigration(): void {
+  if (!fs.existsSync(DB_PATH) || fs.statSync(DB_PATH).size === 0) return;
+  try {
+    const uCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+    const sCols = db.prepare('PRAGMA table_info(lab_settings)').all() as Array<{ name: string }>;
+    const needsUserMig = uCols.length > 0 && !uCols.some((c) => c.name === 'must_change_password');
+    const needsSettingsMig = sCols.length > 0 && !sCols.some((c) => c.name === 'visual_effects');
+    if (needsUserMig || needsSettingsMig) {
+      const stamp = formatNow().replace(/[: ]/g, '_').replace(/-/g, '');
+      const dest = path.join(BACKUPS_DIR, `pre_migration_${stamp}.db`);
+      if (!fs.existsSync(dest)) {
+        fs.copyFileSync(DB_PATH, dest);
+      }
+    }
+  } catch {
+    // Non-fatal if tables are brand new
+  }
+}
+
+function ensureColumn(tableName: string, colName: string, colDef: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === colName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
+  }
+}
+
+function logActivity(actionType: string, title: string, detail = '', actor = 'admin'): void {
+  try {
+    db.prepare(
+      'INSERT INTO activity_logs (action_type, title, detail, actor, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(actionType, title, detail, actor, formatNow());
+  } catch {
+    // Ignore non-fatal log error
+  }
+}
+
 function initDatabase(): void {
+  backupBeforeMigration();
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -30,7 +106,9 @@ function initDatabase(): void {
       full_name TEXT NOT NULL,
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'Operator',
-      is_active INTEGER DEFAULT 1
+      is_active INTEGER DEFAULT 1,
+      must_change_password INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS lab_settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -43,7 +121,10 @@ function initDatabase(): void {
       show_header INTEGER DEFAULT 1,
       top_margin_mm INTEGER DEFAULT 12,
       signers_json TEXT,
-      monthly_target REAL DEFAULT 50000
+      monthly_target REAL DEFAULT 50000,
+      visual_effects TEXT DEFAULT 'Full',
+      sound_enabled INTEGER DEFAULT 1,
+      active_license_key TEXT DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS doctors (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,14 +195,24 @@ function initDatabase(): void {
       created_by TEXT DEFAULT 'admin',
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS activity_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      action_type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT DEFAULT '',
+      actor TEXT DEFAULT 'admin',
+      created_at TEXT NOT NULL
+    );
   `);
 
-  const cols = db.prepare('PRAGMA table_info(lab_settings)').all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === 'monthly_target')) {
-    db.exec('ALTER TABLE lab_settings ADD COLUMN monthly_target REAL DEFAULT 50000');
-  }
+  ensureColumn('users', 'must_change_password', 'INTEGER DEFAULT 0');
+  ensureColumn('users', 'created_at', "TEXT DEFAULT ''");
 
-  const docCols = db.prepare('PRAGMA table_info(doctors)').all() as Array<{ name: string }>;
+  ensureColumn('lab_settings', 'monthly_target', 'REAL DEFAULT 50000');
+  ensureColumn('lab_settings', 'visual_effects', "TEXT DEFAULT 'Full'");
+  ensureColumn('lab_settings', 'sound_enabled', 'INTEGER DEFAULT 1');
+  ensureColumn('lab_settings', 'active_license_key', "TEXT DEFAULT ''");
+
   const docAdd: Array<[string, string]> = [
     ['qualification', "TEXT DEFAULT ''"],
     ['clinic_name', "TEXT DEFAULT ''"],
@@ -134,28 +225,52 @@ function initDatabase(): void {
     ['created_at', "TEXT DEFAULT ''"],
   ];
   for (const [cn, cd] of docAdd) {
-    if (!docCols.some((c) => c.name === cn)) {
-      db.exec(`ALTER TABLE doctors ADD COLUMN ${cn} ${cd}`);
+    ensureColumn('doctors', cn, cd);
+  }
+
+  const nowStr = formatNow();
+  db.prepare(
+    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)'
+  ).run('admin', 'Lab Administrator', hashPw('1234'), 'Admin', nowStr);
+  db.prepare(
+    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)'
+  ).run('staff', 'Lab Operator', hashPw('1234'), 'Operator', nowStr);
+
+  // Flag legacy seeded accounts still using '1234' to rotate password on login
+  const seeded = db
+    .prepare("SELECT id, password_hash, must_change_password FROM users WHERE username IN ('admin', 'staff')")
+    .all() as Array<{ id: number; password_hash: string; must_change_password: number }>;
+  for (const u of seeded) {
+    if (verifyPw('1234', u.password_hash).ok && !u.must_change_password) {
+      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(u.id);
     }
   }
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS activity_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      action_type TEXT NOT NULL,
-      title TEXT NOT NULL,
-      detail TEXT DEFAULT '',
-      actor TEXT DEFAULT 'admin',
-      created_at TEXT NOT NULL
-    );
-  `);
-
+  const defaultSigners = [
+    { name: 'Dr. Mahwish Nawaz', title: 'MBBS (RMP)' },
+    { name: 'Umar Shoukat', title: 'D MLT & Bsc MLT\nMedical Lab Technologist' },
+    { name: 'Muhammad Faisal', title: 'B S (Hon) Biochem (Hu)\nBiochemist' },
+  ];
   db.prepare(
-    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active) VALUES (?, ?, ?, ?, 1)'
-  ).run('admin', 'Lab Administrator', hashPw('1234'), 'Admin');
-  db.prepare(
-    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active) VALUES (?, ?, ?, ?, 1)'
-  ).run('staff', 'Lab Operator', hashPw('1234'), 'Operator');
+    `INSERT OR IGNORE INTO lab_settings (
+      id, lab_name, tagline, address, phone, logo_path, footer_note, show_header, top_margin_mm, signers_json, monthly_target, visual_effects, sound_enabled, active_license_key
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    1,
+    'HOMIGO CARE DIAGNOSTIC LABORATORY',
+    'Because Care Begins at Home',
+    'Main Hospital Road, City Center',
+    '0300-0000000 | 0311-0000000',
+    '',
+    'Note: We offer family package, Home Collection facility, and blood Transfusion services and special discount for deserving patient in addition to all routine and specialized test.',
+    1,
+    12,
+    JSON.stringify(defaultSigners),
+    50000,
+    'Full',
+    1,
+    ''
+  );
 }
 
 initDatabase();
@@ -165,6 +280,7 @@ interface AuthUser {
   username: string;
   full_name: string;
   role: 'Admin' | 'Operator';
+  must_change_password?: number;
 }
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(DB_PATH).digest('hex');
@@ -189,25 +305,19 @@ function verifyToken(token: string | undefined): AuthUser | null {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as AuthUser & { exp: number };
     if (parsed.exp < Date.now()) return null;
     const dbUser = db
-      .prepare('SELECT id, username, full_name, role, is_active FROM users WHERE id = ?')
+      .prepare('SELECT id, username, full_name, role, is_active, COALESCE(must_change_password, 0) AS must_change_password FROM users WHERE id = ?')
       .get(parsed.id) as (AuthUser & { is_active: number }) | undefined;
     if (!dbUser || !dbUser.is_active) return null;
-    return { id: dbUser.id, username: dbUser.username, full_name: dbUser.full_name, role: dbUser.role };
+    return {
+      id: dbUser.id,
+      username: dbUser.username,
+      full_name: dbUser.full_name,
+      role: dbUser.role,
+      must_change_password: dbUser.must_change_password,
+    };
   } catch {
     return null;
   }
-}
-
-function formatNow(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-function formatDateAdd(days: number, hours: number): string {
-  const d = new Date(Date.now() + days * 86400000 + hours * 3600000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 async function startServer() {
@@ -241,24 +351,96 @@ async function startServer() {
     const username = String(req.body?.username || '').trim();
     const password = String(req.body?.password || '');
     if (!username || !password) {
-      res.status(400).json({ error: 'User ID aur Password lazmi hain.' });
+      res.status(400).json({ error: 'User ID and Password are required.' });
       return;
     }
     const row = db
-      .prepare('SELECT id, username, full_name, role, is_active FROM users WHERE username = ? AND password_hash = ?')
-      .get(username, hashPw(password)) as (AuthUser & { is_active: number }) | undefined;
-    if (!row || !row.is_active) {
-      res.status(401).json({ error: 'Ghalat User ID ya Password!' });
+      .prepare('SELECT id, username, full_name, password_hash, role, is_active, COALESCE(must_change_password, 0) AS must_change_password FROM users WHERE username = ?')
+      .get(username) as (AuthUser & { password_hash: string; is_active: number }) | undefined;
+    if (!row) {
+      res.status(401).json({ error: 'Invalid User ID or Password.' });
       return;
     }
+    const verified = verifyPw(password, row.password_hash);
+    if (!verified.ok) {
+      res.status(401).json({ error: 'Invalid User ID or Password.' });
+      return;
+    }
+    if (!row.is_active) {
+      res.status(403).json({ error: 'This account is pending Admin approval or disabled.' });
+      return;
+    }
+    if (verified.needsUpgrade) {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPw(password), row.id);
+    }
+
     const user: AuthUser = {
       id: row.id,
       username: row.username,
       full_name: row.full_name,
       role: row.role,
+      must_change_password: row.must_change_password,
     };
     const token = createToken(user);
     res.json({ token, user });
+  });
+
+  app.post('/api/auth/register', (req, res) => {
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const fullName = String(req.body?.full_name || '').trim();
+    const password = String(req.body?.password || '');
+    if (!username || !fullName || !password) {
+      res.status(400).json({ error: 'Full Name, Username, and Password are required.' });
+      return;
+    }
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      res.status(400).json({ error: 'Username must be 3-32 characters (letters, numbers, dot, underscore, dash).' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      return;
+    }
+    const existing = db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(username);
+    if (existing) {
+      res.status(409).json({ error: 'This username is already taken.' });
+      return;
+    }
+    const nowStr = formatNow();
+    db.prepare(
+      `INSERT INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at)
+       VALUES (?, ?, ?, 'Operator', 0, 0, ?)`
+    ).run(username, fullName, hashPw(password), nowStr);
+    logActivity('user', `Registration Pending: ${username}`, `Awaiting Admin approval (${fullName})`, username);
+    res.status(201).json({
+      ok: true,
+      message: 'Account request created. An Administrator must approve it in Keys & Staff before sign-in.',
+    });
+  });
+
+  app.post('/api/auth/change-password', requireAuth, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
+    const currentPassword = String(req.body?.current_password || '');
+    const newPassword = String(req.body?.new_password || '');
+    if (newPassword.length < 6) {
+      res.status(400).json({ error: 'New password must be at least 6 characters.' });
+      return;
+    }
+    if (newPassword === '1234') {
+      res.status(400).json({ error: 'Please choose a stronger password other than the default 1234.' });
+      return;
+    }
+    const row = db
+      .prepare('SELECT id, password_hash FROM users WHERE id = ?')
+      .get(user.id) as { id: number; password_hash: string } | undefined;
+    if (!row || !verifyPw(currentPassword, row.password_hash).ok) {
+      res.status(400).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+    db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPw(newPassword), user.id);
+    logActivity('security', `Password Updated: ${user.username}`, 'Password rotated cleanly', user.username);
+    const updatedUser: AuthUser = { ...user, must_change_password: 0 };
+    res.json({ ok: true, user: updatedUser, token: createToken(updatedUser) });
   });
 
   app.get('/api/auth/me', requireAuth, (req, res) => {
@@ -293,6 +475,8 @@ async function startServer() {
 
     const dateMap = new Map<string, { date: string; net: number; collected: number; orders: number }>();
     const docMap = new Map<string, { name: string; count: number; revenue: number }>();
+    const datesWithOrders: Record<string, number> = {};
+    const uniquePatients = new Set<string>();
 
     for (const o of orders) {
       const fee = Number(o.total_fee || 0);
@@ -305,12 +489,16 @@ async function startServer() {
       if (o.status === 'Completed') completedOrders += 1;
       else pendingOrders += 1;
 
+      const pnameKey = (o.patient_name || '').trim().toLowerCase();
+      if (pnameKey) uniquePatients.add(pnameKey);
+
       const dKey = o.reporting_date || o.collection_date || (o.created_at ? o.created_at.slice(0, 10) : 'Today');
       const prevD = dateMap.get(dKey) || { date: dKey, net: 0, collected: 0, orders: 0 };
       prevD.net += net;
       prevD.collected += paid;
       prevD.orders += 1;
       dateMap.set(dKey, prevD);
+      datesWithOrders[dKey] = (datesWithOrders[dKey] || 0) + 1;
 
       const ref = (o.ref_by || 'Self').trim() || 'Self';
       const prevDoc = docMap.get(ref) || { name: ref, count: 0, revenue: 0 };
@@ -322,6 +510,14 @@ async function startServer() {
     const netBilling = Math.max(0, grossRevenue - totalDiscount);
     const pendingDue = Math.max(0, netBilling - totalCollected);
     const targetProgressPct = monthlyTarget > 0 ? Math.min(100, Math.round((netBilling / monthlyTarget) * 100)) : 0;
+    const deliveredPct = orders.length > 0 ? Math.round((completedOrders / orders.length) * 100) : 100;
+
+    const rawTrend = Array.from(dateMap.values()).reverse().slice(-10);
+    const revenueTrend = rawTrend.map((pt, idx) => {
+      const slice = rawTrend.slice(Math.max(0, idx - 2), idx + 1);
+      const avg = slice.reduce((acc, x) => acc + x.net, 0) / Math.max(1, slice.length);
+      return { ...pt, movingAvg: Math.round(avg) };
+    });
 
     const catRows = db
       .prepare(
@@ -329,7 +525,8 @@ async function startServer() {
          FROM order_results r
          LEFT JOIN test_catalog c ON c.id = r.test_id
          GROUP BY COALESCE(c.category, 'General')
-         ORDER BY test_count DESC`
+         ORDER BY test_count DESC
+         LIMIT 6`
       )
       .all() as Array<{ category: string; test_count: number }>;
 
@@ -346,17 +543,28 @@ async function startServer() {
 
     const totalTestsCatalog = (db.prepare('SELECT COUNT(*) AS cnt FROM test_catalog').get() as { cnt: number }).cnt;
     const totalDoctors = (db.prepare('SELECT COUNT(*) AS cnt FROM doctors').get() as { cnt: number }).cnt;
+    const activeDoctors = (
+      db.prepare("SELECT COUNT(*) AS cnt FROM doctors WHERE COALESCE(status, 'Active') = 'Active'").get() as { cnt: number }
+    ).cnt;
+    const abnormalFlags = (
+      db.prepare("SELECT COUNT(*) AS cnt FROM order_results WHERE flag IN ('HIGH', 'LOW', 'ABNORMAL')").get() as { cnt: number }
+    ).cnt;
     const activeKeys = (
       db.prepare('SELECT COUNT(*) AS cnt FROM license_keys WHERE is_active = 1 AND expires_at >= ?').get(formatNow()) as { cnt: number }
     ).cnt;
+    const activities = db.prepare('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 8').all();
 
     res.json({
       kpis: {
         totalOrders: orders.length,
+        uniquePatients: uniquePatients.size,
         completedOrders,
         pendingOrders,
+        deliveredPct,
+        abnormalFlags,
         totalTestsCatalog,
         totalDoctors,
+        activeDoctors,
         activeKeys,
         grossRevenue,
         totalDiscount,
@@ -366,12 +574,175 @@ async function startServer() {
         monthlyTarget,
         targetProgressPct,
       },
-      revenueTrend: Array.from(dateMap.values()).reverse().slice(-10),
+      revenueTrend,
       categoryBreakdown: catRows,
       topDoctors: Array.from(docMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 6),
       topTests,
-      recentOrders: orders.slice(0, 6),
+      recentOrders: orders.slice(0, 8),
+      activities,
+      datesWithOrders,
     });
+  });
+
+  // Global search (Ctrl+K)
+  app.get('/api/search', requireAuth, (req, res) => {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    if (!q) {
+      res.json({ orders: [], doctors: [], tests: [] });
+      return;
+    }
+    const like = `%${q}%`;
+    const orders = db
+      .prepare(
+        `SELECT id, lab_no, patient_name, phone, ref_by, reporting_date, status, total_fee, discount, paid_amount
+         FROM lab_orders
+         WHERE LOWER(patient_name) LIKE ? OR LOWER(lab_no) LIKE ? OR LOWER(COALESCE(phone, '')) LIKE ? OR LOWER(COALESCE(ref_by, '')) LIKE ?
+         ORDER BY id DESC LIMIT 8`
+      )
+      .all(like, like, like, like);
+    const doctors = db
+      .prepare(
+        `SELECT id, name, COALESCE(specialty, '') AS specialty, COALESCE(clinic_name, '') AS clinic_name, COALESCE(phone, '') AS phone
+         FROM doctors
+         WHERE LOWER(name) LIKE ? OR LOWER(COALESCE(specialty, '')) LIKE ? OR LOWER(COALESCE(clinic_name, '')) LIKE ?
+         ORDER BY name LIMIT 6`
+      )
+      .all(like, like, like);
+    const tests = db
+      .prepare(
+        `SELECT id, test_code, test_name, COALESCE(category, 'General') AS category, COALESCE(fee, 0) AS fee
+         FROM test_catalog
+         WHERE LOWER(test_name) LIKE ? OR LOWER(COALESCE(test_code, '')) LIKE ? OR LOWER(COALESCE(category, '')) LIKE ?
+         ORDER BY test_name LIMIT 6`
+      )
+      .all(like, like, like);
+    res.json({ orders, doctors, tests });
+  });
+
+  // Notifications & Clinical Alerts
+  app.get('/api/notifications', requireAuth, (_req, res) => {
+    const alerts: Array<{ level: 'critical' | 'warning' | 'info'; page: 'results' | 'patients'; order_id: number; title: string; detail: string }> = [];
+    const pendOrders = db
+      .prepare("SELECT id, lab_no, patient_name, reporting_date FROM lab_orders WHERE status != 'Completed' ORDER BY id DESC LIMIT 5")
+      .all() as Array<{ id: number; lab_no: string; patient_name: string; reporting_date: string }>;
+    for (const po of pendOrders) {
+      alerts.push({
+        level: 'warning',
+        page: 'results',
+        order_id: po.id,
+        title: `Pending Result: ${po.lab_no} (${po.patient_name})`,
+        detail: `Reporting Date: ${po.reporting_date || '-'}`,
+      });
+    }
+
+    const abnRows = db
+      .prepare(
+        `SELECT o.id, o.lab_no, o.patient_name, COUNT(*) AS cnt
+         FROM order_results r
+         JOIN lab_orders o ON o.id = r.order_id
+         WHERE r.flag IN ('HIGH', 'LOW', 'ABNORMAL')
+         GROUP BY o.id
+         ORDER BY o.id DESC LIMIT 4`
+      )
+      .all() as Array<{ id: number; lab_no: string; patient_name: string; cnt: number }>;
+    for (const ab of abnRows) {
+      alerts.push({
+        level: 'critical',
+        page: 'results',
+        order_id: ab.id,
+        title: `Abnormal Flags (${ab.cnt}): ${ab.lab_no}`,
+        detail: `Patient: ${ab.patient_name} — review before print`,
+      });
+    }
+
+    const dueRows = db
+      .prepare(
+        `SELECT id, lab_no, patient_name, (total_fee - COALESCE(discount,0) - COALESCE(paid_amount,0)) AS due
+         FROM lab_orders
+         WHERE (total_fee - COALESCE(discount,0) - COALESCE(paid_amount,0)) > 0.5
+         ORDER BY id DESC LIMIT 4`
+      )
+      .all() as Array<{ id: number; lab_no: string; patient_name: string; due: number }>;
+    for (const du of dueRows) {
+      alerts.push({
+        level: 'info',
+        page: 'patients',
+        order_id: du.id,
+        title: `Due Balance Rs. ${Math.round(du.due).toLocaleString()}: ${du.patient_name}`,
+        detail: `Lab ID: ${du.lab_no}`,
+      });
+    }
+    res.json({ alerts });
+  });
+
+  // Patients & Pending Dues Ledger
+  app.get('/api/patients', requireAuth, (req, res) => {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const duesOnly = req.query.dues === '1' || req.query.dues === 'true';
+    const rows = db.prepare('SELECT * FROM lab_orders ORDER BY id DESC').all() as Array<Record<string, unknown>>;
+
+    const byPat = new Map<
+      string,
+      {
+        patient_name: string;
+        phone: string;
+        age_text: string;
+        gender: string;
+        visits: number;
+        last_visit: string;
+        latest_lab_no: string;
+        latest_order_id: number;
+        ref_by: string;
+        total_billed: number;
+        total_paid: number;
+        pending_due: number;
+        orders: Array<Record<string, unknown>>;
+      }
+    >();
+
+    for (const o of rows) {
+      const pname = String(o.patient_name || '').trim();
+      const phone = String(o.phone || '').trim();
+      const key = `${pname.toLowerCase()}::${phone}`;
+      const net = Math.max(0, Number(o.total_fee || 0) - Number(o.discount || 0));
+      const paid = Number(o.paid_amount || 0);
+      const due = Math.max(0, net - paid);
+
+      let entry = byPat.get(key);
+      if (!entry) {
+        entry = {
+          patient_name: pname,
+          phone: phone || '-',
+          age_text: String(o.age_text || '-'),
+          gender: String(o.gender || '-'),
+          visits: 0,
+          last_visit: String(o.reporting_date || o.collection_date || '-'),
+          latest_lab_no: String(o.lab_no || '-'),
+          latest_order_id: Number(o.id),
+          ref_by: String(o.ref_by || 'Self'),
+          total_billed: 0,
+          total_paid: 0,
+          pending_due: 0,
+          orders: [],
+        };
+        byPat.set(key, entry);
+      }
+      entry.visits += 1;
+      entry.total_billed += net;
+      entry.total_paid += paid;
+      entry.pending_due += due;
+      entry.orders.push(o);
+    }
+
+    const patients = Array.from(byPat.values()).filter((p) => {
+      if (duesOnly && p.pending_due <= 0.01) return false;
+      if (q) {
+        const hay = `${p.patient_name} ${p.phone} ${p.latest_lab_no} ${p.ref_by}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    res.json({ patients });
   });
 
   // Orders & Booking
@@ -433,7 +804,7 @@ async function startServer() {
     const patientName = String(body.patient_name || '').trim();
     const selectedTests = Array.isArray(body.tests) ? body.tests : [];
     if (!patientName || selectedTests.length === 0) {
-      res.status(400).json({ error: 'Patient ka naam aur kam az kam 1 test select karein.' });
+      res.status(400).json({ error: 'Patient name and at least 1 test are required.' });
       return;
     }
 
@@ -499,10 +870,17 @@ async function startServer() {
     });
 
     const orderId = tx();
+    logActivity(
+      'order',
+      `Booked: ${String(body.lab_no || '').trim()} · ${patientName}`,
+      `${selectedTests.length} tests · Net Rs. ${Math.max(0, totalFee - discount).toLocaleString()}`,
+      user.username
+    );
     res.status(201).json({ id: orderId });
   });
 
   app.put('/api/orders/:id/results', requireAuth, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
     const id = Number(req.params.id);
     const items = Array.isArray(req.body?.results) ? req.body.results : [];
     const status = req.body?.status === 'Pending' ? 'Pending' : 'Completed';
@@ -514,23 +892,53 @@ async function startServer() {
       db.prepare('UPDATE lab_orders SET status = ? WHERE id = ?').run(status, id);
     });
     tx();
+    const row = db.prepare('SELECT lab_no, patient_name FROM lab_orders WHERE id = ?').get(id) as
+      | { lab_no: string; patient_name: string }
+      | undefined;
+    logActivity('results', `Results Saved: ${row?.lab_no || id}`, `${row?.patient_name || ''} (${status})`, user.username);
     res.json({ ok: true });
   });
 
   app.patch('/api/orders/:id/payment', requireAuth, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
     const id = Number(req.params.id);
-    const paid = Math.max(0, Number(req.body?.paid_amount ?? 0));
-    const discount = req.body?.discount !== undefined ? Math.max(0, Number(req.body.discount)) : undefined;
-    if (discount !== undefined) {
-      db.prepare('UPDATE lab_orders SET paid_amount = ?, discount = ? WHERE id = ?').run(paid, discount, id);
-    } else {
-      db.prepare('UPDATE lab_orders SET paid_amount = ? WHERE id = ?').run(paid, id);
+    const row = db.prepare('SELECT * FROM lab_orders WHERE id = ?').get(id) as
+      | { id: number; lab_no: string; patient_name: string; total_fee: number; discount: number; paid_amount: number }
+      | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
     }
-    res.json({ ok: true });
+    const totalFee = Number(row.total_fee || 0);
+    const disc =
+      req.body?.discount !== undefined
+        ? Math.max(0, Math.min(totalFee, Number(req.body.discount || 0)))
+        : Number(row.discount || 0);
+    const net = Math.max(0, totalFee - disc);
+    let updatedPaid = Number(row.paid_amount || 0);
+    if (req.body?.add_paid_amount !== undefined) {
+      updatedPaid = Math.min(net, updatedPaid + Math.max(0, Number(req.body.add_paid_amount || 0)));
+    } else if (req.body?.paid_amount !== undefined) {
+      updatedPaid = Math.min(net, Math.max(0, Number(req.body.paid_amount || 0)));
+    }
+    db.prepare('UPDATE lab_orders SET paid_amount = ?, discount = ? WHERE id = ?').run(updatedPaid, disc, id);
+    logActivity(
+      'payment',
+      `Payment Recorded: ${row.lab_no}`,
+      `${row.patient_name} · Paid Rs. ${updatedPaid.toLocaleString()}`,
+      user.username
+    );
+    res.json({ ok: true, paid_amount: updatedPaid, discount: disc, due: Math.max(0, net - updatedPaid) });
   });
 
   app.delete('/api/orders/:id', requireAuth, requireAdmin, (req, res) => {
-    db.prepare('DELETE FROM lab_orders WHERE id = ?').run(Number(req.params.id));
+    const user = (req as express.Request & { user: AuthUser }).user;
+    const id = Number(req.params.id);
+    const row = db.prepare('SELECT lab_no, patient_name FROM lab_orders WHERE id = ?').get(id) as
+      | { lab_no: string; patient_name: string }
+      | undefined;
+    db.prepare('DELETE FROM lab_orders WHERE id = ?').run(id);
+    logActivity('order', `Order Deleted: ${row?.lab_no || id}`, row?.patient_name || '', user.username);
     res.json({ ok: true });
   });
 
@@ -551,11 +959,12 @@ async function startServer() {
   });
 
   app.post('/api/tests', requireAuth, requireAdmin, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
     const body = req.body || {};
     const code = String(body.test_code || '').trim().toUpperCase();
     const name = String(body.test_name || '').trim();
     if (!code || !name) {
-      res.status(400).json({ error: 'Test Code aur Test Name zaroori hain.' });
+      res.status(400).json({ error: 'Test Code and Test Name are required.' });
       return;
     }
     const params = Array.isArray(body.parameters) ? body.parameters : [];
@@ -575,19 +984,22 @@ async function startServer() {
         });
         return tid;
       });
-      res.status(201).json({ id: tx() });
+      const tid = tx();
+      logActivity('catalog', `Test Created: ${name}`, `Code: ${code}`, user.username);
+      res.status(201).json({ id: tid });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
   });
 
   app.put('/api/tests/:id', requireAuth, requireAdmin, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
     const tid = Number(req.params.id);
     const body = req.body || {};
     const code = String(body.test_code || '').trim().toUpperCase();
     const name = String(body.test_name || '').trim();
     if (!code || !name) {
-      res.status(400).json({ error: 'Test Code aur Test Name zaroori hain.' });
+      res.status(400).json({ error: 'Test Code and Test Name are required.' });
       return;
     }
     const params = Array.isArray(body.parameters) ? body.parameters : [];
@@ -612,6 +1024,7 @@ async function startServer() {
         });
       });
       tx();
+      logActivity('catalog', `Test Updated: ${name}`, `Code: ${code}`, user.username);
       res.json({ ok: true });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
@@ -619,7 +1032,10 @@ async function startServer() {
   });
 
   app.delete('/api/tests/:id', requireAuth, requireAdmin, (req, res) => {
-    db.prepare('DELETE FROM test_catalog WHERE id = ?').run(Number(req.params.id));
+    const user = (req as express.Request & { user: AuthUser }).user;
+    const tid = Number(req.params.id);
+    db.prepare('DELETE FROM test_catalog WHERE id = ?').run(tid);
+    logActivity('catalog', `Test Deleted #${tid}`, '', user.username);
     res.json({ ok: true });
   });
 
@@ -632,15 +1048,25 @@ async function startServer() {
     } catch {
       signers = [];
     }
-    res.json({ settings: { ...row, signers } });
+    res.json({
+      settings: {
+        ...row,
+        visual_effects: row.visual_effects || 'Full',
+        sound_enabled: row.sound_enabled ?? 1,
+        active_license_key: row.active_license_key || '',
+        signers,
+      },
+    });
   });
 
   app.put('/api/settings', requireAuth, requireAdmin, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
     const b = req.body || {};
     const signers = Array.isArray(b.signers) ? b.signers.filter((s: { name?: string }) => String(s.name || '').trim()) : [];
+    const vfx = ['Full', 'Light', 'Off'].includes(String(b.visual_effects)) ? String(b.visual_effects) : 'Full';
     db.prepare(
       `UPDATE lab_settings
-       SET lab_name=?, tagline=?, address=?, phone=?, logo_path=?, footer_note=?, show_header=?, top_margin_mm=?, signers_json=?, monthly_target=?
+       SET lab_name=?, tagline=?, address=?, phone=?, logo_path=?, footer_note=?, show_header=?, top_margin_mm=?, signers_json=?, monthly_target=?, visual_effects=?, sound_enabled=?
        WHERE id=1`
     ).run(
       String(b.lab_name || '').trim(),
@@ -652,8 +1078,22 @@ async function startServer() {
       b.show_header ? 1 : 0,
       Math.max(8, Number(b.top_margin_mm || 12)),
       JSON.stringify(signers),
-      Math.max(1000, Number(b.monthly_target || 50000))
+      Math.max(1000, Number(b.monthly_target || 50000)),
+      vfx,
+      b.sound_enabled === 0 || b.sound_enabled === false ? 0 : 1
     );
+    logActivity('settings', 'Lab Settings Updated', `VFX: ${vfx}`, user.username);
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/settings/visual', requireAuth, requireAdmin, (req, res) => {
+    const b = req.body || {};
+    if (b.visual_effects && ['Full', 'Light', 'Off'].includes(String(b.visual_effects))) {
+      db.prepare('UPDATE lab_settings SET visual_effects = ? WHERE id = 1').run(String(b.visual_effects));
+    }
+    if (b.sound_enabled !== undefined) {
+      db.prepare('UPDATE lab_settings SET sound_enabled = ? WHERE id = 1').run(b.sound_enabled ? 1 : 0);
+    }
     res.json({ ok: true });
   });
 
@@ -672,25 +1112,36 @@ async function startServer() {
     res.json({ logo_path: logoUrl });
   });
 
-  // Doctors
+  // Doctors CRM
   app.get('/api/doctors', requireAuth, (_req, res) => {
     const doctors = db
       .prepare(
-        `SELECT id, name, COALESCE(specialty, '') AS specialty, COALESCE(phone, '') AS phone,
-                COALESCE(qualification, '') AS qualification, COALESCE(clinic_name, '') AS clinic_name,
-                COALESCE(city, '') AS city, COALESCE(email, '') AS email, COALESCE(pmdc_no, '') AS pmdc_no,
-                COALESCE(commission_pct, 0) AS commission_pct, COALESCE(status, 'Active') AS status,
-                COALESCE(notes, '') AS notes
-         FROM doctors ORDER BY name`
+        `SELECT d.id, d.name, COALESCE(d.specialty, '') AS specialty, COALESCE(d.phone, '') AS phone,
+                COALESCE(d.qualification, '') AS qualification, COALESCE(d.clinic_name, '') AS clinic_name,
+                COALESCE(d.city, '') AS city, COALESCE(d.email, '') AS email, COALESCE(d.pmdc_no, '') AS pmdc_no,
+                COALESCE(d.commission_pct, 0) AS commission_pct, COALESCE(d.status, 'Active') AS status,
+                COALESCE(d.notes, '') AS notes,
+                COUNT(o.id) AS referral_count,
+                COALESCE(SUM(CASE WHEN o.id IS NOT NULL THEN MAX(0, o.total_fee - COALESCE(o.discount, 0)) ELSE 0 END), 0) AS total_billed
+         FROM doctors d
+         LEFT JOIN lab_orders o ON LOWER(TRIM(COALESCE(o.ref_by, ''))) = LOWER(TRIM(d.name))
+         GROUP BY d.id
+         ORDER BY CASE WHEN LOWER(d.name) = 'self' THEN 0 ELSE 1 END, referral_count DESC, d.name`
       )
-      .all();
-    res.json({ doctors });
+      .all() as Array<Record<string, unknown>>;
+
+    const enriched = doctors.map((d) => ({
+      ...d,
+      commission_earned: Math.round((Number(d.total_billed || 0) * Number(d.commission_pct || 0)) / 100),
+    }));
+    res.json({ doctors: enriched });
   });
 
   app.post('/api/doctors', requireAuth, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
     const name = String(req.body?.name || '').trim();
     if (!name) {
-      res.status(400).json({ error: 'Doctor ka naam khali nahi ho sakta.' });
+      res.status(400).json({ error: 'Doctor name cannot be empty.' });
       return;
     }
     db.prepare(
@@ -714,13 +1165,15 @@ async function startServer() {
       String(req.body?.notes || '').trim(),
       formatNow()
     );
+    logActivity('doctor', `Doctor Saved: ${name}`, String(req.body?.specialty || ''), user.username);
     res.status(201).json({ ok: true });
   });
 
   app.put('/api/doctors/:id', requireAuth, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
     const name = String(req.body?.name || '').trim();
     if (!name) {
-      res.status(400).json({ error: 'Doctor ka naam khali nahi ho sakta.' });
+      res.status(400).json({ error: 'Doctor name cannot be empty.' });
       return;
     }
     db.prepare(
@@ -741,6 +1194,7 @@ async function startServer() {
       String(req.body?.notes || '').trim(),
       Number(req.params.id)
     );
+    logActivity('doctor', `Doctor Updated: ${name}`, String(req.body?.specialty || ''), user.username);
     res.json({ ok: true });
   });
 
@@ -748,7 +1202,7 @@ async function startServer() {
     const id = Number(req.params.id);
     const row = db.prepare('SELECT name FROM doctors WHERE id = ?').get(id) as { name: string } | undefined;
     if (row && row.name.toLowerCase() === 'self') {
-      res.status(400).json({ error: "'Self' ko delete nahi kiya ja sakta." });
+      res.status(400).json({ error: "'Self' cannot be deleted." });
       return;
     }
     db.prepare('DELETE FROM doctors WHERE id = ?').run(id);
@@ -757,25 +1211,46 @@ async function startServer() {
 
   // Users (Admin only)
   app.get('/api/users', requireAuth, requireAdmin, (_req, res) => {
-    const users = db.prepare('SELECT id, username, full_name, role, is_active FROM users ORDER BY id').all();
+    const users = db
+      .prepare('SELECT id, username, full_name, role, is_active, COALESCE(must_change_password, 0) AS must_change_password, COALESCE(created_at, \'\') AS created_at FROM users ORDER BY id')
+      .all();
     res.json({ users });
   });
 
   app.post('/api/users', requireAuth, requireAdmin, (req, res) => {
+    const actor = (req as express.Request & { user: AuthUser }).user;
     const username = String(req.body?.username || '').trim();
     const fullName = String(req.body?.full_name || '').trim();
     const password = String(req.body?.password || '').trim();
     const role = req.body?.role === 'Admin' ? 'Admin' : 'Operator';
     if (!username || !fullName || !password) {
-      res.status(400).json({ error: 'Login ID, Full Name aur Password lazmi hain.' });
+      res.status(400).json({ error: 'Login ID, Full Name, and Password are required.' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ error: 'Password must be at least 6 characters.' });
       return;
     }
     db.prepare(
-      `INSERT INTO users (username, full_name, password_hash, role, is_active)
-       VALUES (?, ?, ?, ?, 1)
-       ON CONFLICT(username) DO UPDATE SET full_name=excluded.full_name, password_hash=excluded.password_hash, role=excluded.role`
-    ).run(username, fullName, hashPw(password), role);
+      `INSERT INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at)
+       VALUES (?, ?, ?, ?, 1, 0, ?)
+       ON CONFLICT(username) DO UPDATE SET full_name=excluded.full_name, password_hash=excluded.password_hash, role=excluded.role, is_active=1, must_change_password=0`
+    ).run(username, fullName, hashPw(password), role, formatNow());
+    logActivity('user', `Staff Account Saved: ${username}`, `Role: ${role}`, actor.username);
     res.status(201).json({ ok: true });
+  });
+
+  app.patch('/api/users/:id/approve', requireAuth, requireAdmin, (req, res) => {
+    const actor = (req as express.Request & { user: AuthUser }).user;
+    const id = Number(req.params.id);
+    const row = db.prepare('SELECT username FROM users WHERE id = ?').get(id) as { username: string } | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    db.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(id);
+    logActivity('user', `Account Approved: ${row.username}`, 'Enabled by Admin', actor.username);
+    res.json({ ok: true });
   });
 
   app.patch('/api/users/:id/toggle', requireAuth, requireAdmin, (req, res) => {
@@ -788,7 +1263,7 @@ async function startServer() {
       return;
     }
     if (row.username === 'admin') {
-      res.status(400).json({ error: "Main 'admin' account disable nahi ho sakta." });
+      res.status(400).json({ error: "Primary 'admin' account cannot be disabled." });
       return;
     }
     db.prepare('UPDATE users SET is_active = ? WHERE id = ?').run(row.is_active ? 0 : 1, id);
@@ -799,14 +1274,14 @@ async function startServer() {
     const id = Number(req.params.id);
     const row = db.prepare('SELECT username FROM users WHERE id = ?').get(id) as { username: string } | undefined;
     if (row && row.username === 'admin') {
-      res.status(400).json({ error: "Main 'admin' account delete nahi ho sakta." });
+      res.status(400).json({ error: "Primary 'admin' account cannot be deleted." });
       return;
     }
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
     res.json({ ok: true });
   });
 
-  // License & Secret Key Generator (Admin only + Validation)
+  // License & Secret Key Generator
   app.get('/api/license-keys', requireAuth, requireAdmin, (_req, res) => {
     const rows = db.prepare('SELECT * FROM license_keys ORDER BY id DESC').all() as Array<Record<string, unknown>>;
     const nowStr = formatNow();
@@ -819,13 +1294,65 @@ async function startServer() {
     res.json({ keys });
   });
 
+  app.get('/api/license-keys/status', requireAuth, (_req, res) => {
+    const srow = db.prepare("SELECT COALESCE(active_license_key, '') AS k FROM lab_settings WHERE id = 1").get() as
+      | { k: string }
+      | undefined;
+    const activeKey = srow?.k || '';
+    const totalKeys = (db.prepare('SELECT COUNT(*) AS c FROM license_keys').get() as { c: number }).c;
+    if (!activeKey) {
+      res.json({ activated: false, key: '', message: 'Demo Mode (No key activated)', total_keys: totalKeys });
+      return;
+    }
+    const row = db.prepare('SELECT * FROM license_keys WHERE UPPER(license_key) = ?').get(activeKey.toUpperCase()) as
+      | { is_active: number; expires_at: string; label: string }
+      | undefined;
+    if (!row || !row.is_active || formatNow() > row.expires_at) {
+      res.json({ activated: false, key: activeKey, message: 'Active key expired or revoked', total_keys: totalKeys });
+      return;
+    }
+    res.json({
+      activated: true,
+      key: activeKey,
+      message: `Valid until ${row.expires_at.slice(0, 10)}`,
+      total_keys: totalKeys,
+    });
+  });
+
+  app.post('/api/license-keys/activate', requireAuth, requireAdmin, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
+    const cleanKey = String(req.body?.key || '').trim().toUpperCase();
+    if (!cleanKey) {
+      res.status(400).json({ ok: false, message: 'Access Key cannot be empty.' });
+      return;
+    }
+    const row = db.prepare('SELECT * FROM license_keys WHERE UPPER(license_key) = ?').get(cleanKey) as
+      | { is_active: number; expires_at: string; label: string }
+      | undefined;
+    if (!row) {
+      res.status(404).json({ ok: false, message: 'Access Key not found.' });
+      return;
+    }
+    if (!row.is_active) {
+      res.status(400).json({ ok: false, message: 'This Access Key is disabled.' });
+      return;
+    }
+    if (formatNow() > row.expires_at) {
+      res.status(400).json({ ok: false, message: `This Access Key expired on ${row.expires_at}.` });
+      return;
+    }
+    db.prepare('UPDATE lab_settings SET active_license_key = ? WHERE id = 1').run(cleanKey);
+    logActivity('key', `License Activated: ${cleanKey}`, `Expires ${row.expires_at}`, user.username);
+    res.json({ ok: true, key: cleanKey, message: `License activated until ${row.expires_at}` });
+  });
+
   app.post('/api/license-keys', requireAuth, requireAdmin, (req, res) => {
     const user = (req as express.Request & { user: AuthUser }).user;
     const days = Math.max(0, Number.parseInt(String(req.body?.days ?? 0), 10) || 0);
     const hours = Math.max(0, Number.parseInt(String(req.body?.hours ?? 0), 10) || 0);
     const label = String(req.body?.label || '').trim();
     if (days <= 0 && hours <= 0) {
-      res.status(400).json({ error: 'Kam az kam 1 Day ya 1 Hour dein.' });
+      res.status(400).json({ error: 'Provide at least 1 Day or 1 Hour.' });
       return;
     }
     const totalDaysLabel = Math.max(1, days + (hours > 0 && days === 0 ? 1 : 0));
@@ -839,7 +1366,7 @@ async function startServer() {
       `INSERT INTO license_keys (license_key, label, days_valid, expires_at, is_active, created_by, created_at)
        VALUES (?, ?, ?, ?, 1, ?, ?)`
     ).run(keyStr, label, totalDaysLabel, expiresAt, user.username, createdAt);
-
+    logActivity('key', `Secret Key Generated: ${keyStr}`, `${totalDaysLabel}d | ${label || 'Client'}`, user.username);
     res.status(201).json({ license_key: keyStr, expires_at: expiresAt });
   });
 
@@ -858,28 +1385,28 @@ async function startServer() {
   app.post('/api/license-keys/validate', requireAuth, (req, res) => {
     const cleanKey = String(req.body?.key || '').trim().toUpperCase();
     if (!cleanKey) {
-      res.status(400).json({ valid: false, message: 'Access Key khali nahi honi chahiye.' });
+      res.status(400).json({ valid: false, message: 'Access Key cannot be empty.' });
       return;
     }
     const row = db.prepare('SELECT * FROM license_keys WHERE UPPER(license_key) = ?').get(cleanKey) as
       | { is_active: number; expires_at: string; label: string }
       | undefined;
     if (!row) {
-      res.json({ valid: false, message: 'Yeh Access Key maujood nahi hai ya ghalat hai.' });
+      res.json({ valid: false, message: 'Access Key not found or invalid.' });
       return;
     }
     if (!row.is_active) {
-      res.json({ valid: false, message: 'Yeh Access Key disable/revoke kar di gayi hai.' });
+      res.json({ valid: false, message: 'Access Key has been disabled/revoked.' });
       return;
     }
     if (formatNow() > row.expires_at) {
-      res.json({ valid: false, message: `Yeh Access Key expire ho chuki hai (${row.expires_at}).` });
+      res.json({ valid: false, message: `Access Key expired on ${row.expires_at}.` });
       return;
     }
     res.json({ valid: true, message: `Valid Key (Expires: ${row.expires_at})`, label: row.label });
   });
 
-  // Database backup & fixed desktop package access
+  // Database backup & desktop package downloads
   app.post('/api/backup', requireAuth, (_req, res) => {
     const stamp = formatNow().replace(/[: ]/g, '_').replace(/-/g, '');
     const filename = `pathology_lab_backup_${stamp}.db`;
@@ -893,33 +1420,35 @@ async function startServer() {
   });
 
   app.get('/api/desktop/files', requireAuth, (_req, res) => {
-    if (!fs.existsSync(DESKTOP_DIR)) {
-      res.json({ files: [] });
-      return;
-    }
     const allowed = [
-      'main.py',
-      'secret_key_gen.py',
+      'main_web.py',
+      'secret_key_web.py',
       'database.py',
       'report_pdf.py',
-      'ui_effects.py',
+      'main.py',
+      'secret_key_gen.py',
       'build_exes.bat',
-      'SecretKeyGenerator.spec',
       'PathologyLabPro.spec',
+      'SecretKeyGenerator.spec',
     ];
     const files = allowed
-      .filter((f) => fs.existsSync(path.join(DESKTOP_DIR, f)))
-      .map((f) => ({ name: f, size: fs.statSync(path.join(DESKTOP_DIR, f)).size }));
+      .filter((f) => fs.existsSync(path.join(ROOT_DIR, f)) || fs.existsSync(path.join(DESKTOP_DIR, f)))
+      .map((f) => {
+        const p = fs.existsSync(path.join(ROOT_DIR, f)) ? path.join(ROOT_DIR, f) : path.join(DESKTOP_DIR, f);
+        return { name: f, size: fs.statSync(p).size };
+      });
     res.json({ files });
   });
 
   app.get('/api/desktop/download', requireAuth, (req, res) => {
     const name = path.basename(String(req.query.file || ''));
     const allowed = new Set([
-      'main.py',
-      'secret_key_gen.py',
+      'main_web.py',
+      'secret_key_web.py',
       'database.py',
       'report_pdf.py',
+      'main.py',
+      'secret_key_gen.py',
       'ui_effects.py',
       'build_exes.bat',
       'SecretKeyGenerator.spec',
@@ -929,7 +1458,9 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid file.' });
       return;
     }
-    const filePath = path.join(DESKTOP_DIR, name);
+    const rootPath = path.join(ROOT_DIR, name);
+    const deskPath = path.join(DESKTOP_DIR, name);
+    const filePath = fs.existsSync(rootPath) ? rootPath : deskPath;
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: 'File not found.' });
       return;
@@ -940,23 +1471,29 @@ async function startServer() {
   app.get('/api/desktop/download-zip', requireAuth, async (_req, res) => {
     try {
       const { execFileSync } = await import('node:child_process');
-      const zipPath = path.join(BACKUPS_DIR, 'PathologyLabPro_Source_Bundle.zip');
+      const zipPath = path.join(BACKUPS_DIR, 'HomigoCare_LabSuite_Desktop_Bundle.zip');
       execFileSync('python3', [
         '-c',
         `import zipfile, os
 out = ${JSON.stringify(zipPath)}
-files = ['main.py','secret_key_gen.py','database.py','report_pdf.py','ui_effects.py','build_exes.bat','PathologyLabPro.spec','SecretKeyGenerator.spec','pathology_lab.db']
+files = [
+  'main_web.py','secret_key_web.py','main.py','secret_key_gen.py',
+  'database.py','report_pdf.py','ui_effects.py','build_exes.bat',
+  'PathologyLabPro.spec','SecretKeyGenerator.spec','pathology_lab.db'
+]
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
     for f in files:
         if os.path.exists(f): zf.write(f)
-    for folder in ('assets', 'installer'):
+    for folder in ('api', 'ui', 'assets', 'installer'):
+        if not os.path.exists(folder): continue
         for root, _, fns in os.walk(folder):
             for fn in fns:
+                if '__pycache__' in root: continue
                 p = os.path.join(root, fn)
                 zf.write(p)
 `,
       ]);
-      res.download(zipPath, 'PathologyLabPro_Source_Bundle.zip');
+      res.download(zipPath, 'HomigoCare_LabSuite_Desktop_Bundle.zip');
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -977,7 +1514,7 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Pathology Lab Pro server running on http://0.0.0.0:${PORT}`);
+    console.log(`Homigo Care Lab Suite server running on http://0.0.0.0:${PORT}`);
   });
 }
 

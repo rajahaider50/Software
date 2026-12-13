@@ -1,6 +1,6 @@
 {
-  "name": "Pathology Lab Pro",
-  "description": "Clinical pathology laboratory management, diagnostic reporting, billing, analytics dashboard, and access key administration.",
+  "name": "Homigo Care — Diagnostic Lab Suite",
+  "description": "Because Care Begins at Home — Diagnostic laboratory booking, clinical parameter flagging, A4 PDF reports, 80mm receipts, doctors CRM, patients ledger, and license management.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -1,9 +1,9 @@
-; Inno Setup Script for Pathology Lab Pro Master Setup
+; Inno Setup Script for Homigo Care — Diagnostic Lab Suite (Master Setup)
 ; Compiles dist\PathologyLabPro.exe, dist\SecretKeyGenerator.exe, and pathology_lab.db into a Windows Master Installer
 
-#define MyAppName "Pathology Lab Pro"
-#define MyAppVersion "6.0"
-#define MyAppPublisher "Pathology Lab Pro Clinical Suite"
+#define MyAppName "Homigo Care Lab Suite"
+#define MyAppVersion "7.0"
+#define MyAppPublisher "Homigo Care Diagnostic Lab Suite"
 #define MyAppExeName "PathologyLabPro.exe"
 #define MyKeyExeName "SecretKeyGenerator.exe"
 
@@ -30,19 +30,39 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "keydesktopicon"; Description: "Create Desktop shortcut for Secret Key Generator"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "keydesktopicon"; Description: "Create Desktop shortcut for Homigo Care Key Manager"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "..\dist\PathologyLabPro.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\SecretKeyGenerator.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\pathology_lab.db"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
+#ifexist "MicrosoftEdgeWebview2Setup.exe"
+Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+#endif
 
 [Icons]
-Name: "{group}\Pathology Lab Pro"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
-Name: "{group}\Secret Key Generator"; Filename: "{app}\{#MyKeyExeName}"; IconFilename: "{app}\{#MyKeyExeName}"
+Name: "{group}\Homigo Care Lab Suite"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{group}\Homigo Care Key Manager"; Filename: "{app}\{#MyKeyExeName}"; IconFilename: "{app}\{#MyKeyExeName}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Pathology Lab Pro"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{autodesktop}\Secret Key Generator"; Filename: "{app}\{#MyKeyExeName}"; IconFilename: "{app}\{#MyKeyExeName}"; Tasks: keydesktopicon
+Name: "{autodesktop}\Homigo Care Lab Suite"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\Homigo Care Key Manager"; Filename: "{app}\{#MyKeyExeName}"; IconFilename: "{app}\{#MyKeyExeName}"; Tasks: keydesktopicon
 
 [Run]
+#ifexist "MicrosoftEdgeWebview2Setup.exe"
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; Check: NeedsWebView2; StatusMsg: "Installing Microsoft Edge WebView2 Runtime..."; Flags: waituntilterminated
+#endif
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function NeedsWebView2(): Boolean;
+var
+  Ver: String;
+begin
+  Result := True;
+  if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+    Result := False
+  else if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+    Result := False
+  else if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+    Result := False;
+end;

@@ -1,0 +1,219 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCR-12 Clinical Alerts Center — Homigo Care</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#09677E',
+        'ink': '#0B3B45',
+        'ink-soft': '#4A6670',
+        'aqua': '#22B3BE',
+        'coral': '#FD7C41',
+        'coral-text': '#B8481A',
+        'gold': '#F8BC3C',
+        'night': '#06333F',
+        'canvas': '#F4FAFB',
+        'surface': '#FFFFFF',
+        'border': '#D6E8EB',
+        'success': '#067647',
+        'success-soft': '#E6F6EE',
+        'warning': '#8A5300',
+        'warning-soft': '#FFF4DB',
+        'high': '#B42318',
+        'high-soft': '#FEECEB',
+        'low': '#1D4ED8',
+        'low-soft': '#EAF0FF',
+      },
+      borderRadius: {
+        'sm': '10px',
+        'md': '14px',
+        'lg': '20px',
+        'xl': '28px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'xxl': '32px',
+      },
+      fontFamily: {
+        'display': ['"Figtree"', 'sans-serif'],
+        'title': ['"Figtree"', 'sans-serif'],
+        'body': ['"Figtree"', 'sans-serif'],
+        'label': ['"Figtree"', 'sans-serif'],
+      },
+      fontSize: {
+        'display': ['32px', { lineHeight: '1.15', fontWeight: '700' }],
+        'title': ['20px', { lineHeight: '1.3', fontWeight: '650' }],
+        'body': ['14px', { lineHeight: '1.5', fontWeight: '450' }],
+        'label': ['12px', { lineHeight: '1.3', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'press': '100ms',
+        'hover': '160ms',
+        'page': '280ms',
+        'count-up': '900ms',
+      },
+      transitionTimingFunction: {
+        'press': 'ease-out',
+        'hover': 'ease-out',
+        'page': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'count-up': 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; font-variation-settings: 'wght' 350; }
+    [hidden] { display: none !important; }
+    @keyframes modalScaleIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+    @keyframes rowStagger { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pulseOnce { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+    .animate-modal-in { animation: modalScaleIn 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .animate-pulse-once { animation: pulseOnce 700ms ease-out 1; }
+    @media (prefers-reduced-motion: reduce) { .animate-modal-in, .animate-pulse-once { animation: none !important; } }
+  </style>
+</head>
+<body class="min-h-[1024px] w-full bg-canvas text-ink font-body relative overflow-hidden flex items-center justify-center p-xl" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Blurred Dashboard Backdrop -->
+  <div class="pointer-events-none fixed inset-0 z-0 flex blur-md opacity-60 scale-[1.01]" aria-hidden="true">
+    <div class="w-[248px] bg-gradient-to-b from-night to-primary"></div>
+    <div class="flex-1 bg-canvas p-xl flex flex-col gap-lg">
+      <div class="h-[64px] rounded-lg bg-surface/80"></div>
+      <div class="grid grid-cols-4 gap-lg">
+        <div class="h-[110px] rounded-lg bg-surface"></div>
+        <div class="h-[110px] rounded-lg bg-surface"></div>
+        <div class="h-[110px] rounded-lg bg-surface"></div>
+        <div class="h-[110px] rounded-lg bg-surface"></div>
+      </div>
+      <div class="flex-1 rounded-lg bg-surface"></div>
+    </div>
+  </div>
+  <div class="pointer-events-none fixed inset-0 bg-night/30 backdrop-blur-sm z-0" aria-hidden="true"></div>
+
+  <!-- Modals Wrapper -->
+  <main class="relative z-10 flex flex-wrap items-center justify-center gap-xl animate-modal-in">
+
+    <!-- 620x420 Glass Modal: Clinical Alerts Center -->
+    <section class="w-[620px] max-w-full h-[420px] rounded-xl bg-surface/90 backdrop-blur-2xl border border-surface shadow-[0_28px_70px_rgba(6,51,63,0.28),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col overflow-hidden">
+      <!-- Header -->
+      <header class="px-xl py-md border-b border-border/80 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-sm">
+          <span class="w-[34px] h-[34px] rounded-md bg-high-soft text-high flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px] animate-pulse-once" aria-hidden="true">notifications_active</span>
+          </span>
+          <div>
+            <h1 class="font-title text-[17px] font-semibold text-ink">Clinical Alerts Center</h1>
+            <p class="font-label text-label text-ink-soft">Double-click to open</p>
+          </div>
+        </div>
+        <span class="px-md py-xs rounded-full bg-high text-surface font-label text-label tabular-nums">6 Alerts</span>
+      </header>
+
+      <!-- Scrollable Severity Groups -->
+      <div class="flex-1 overflow-y-auto p-lg flex flex-col gap-md">
+
+        <!-- CRITICAL -->
+        <div>
+          <p class="font-label text-label text-high uppercase tracking-wider mb-xs">CRITICAL · Flagged Results (2)</p>
+          <div class="flex flex-col gap-xs">
+            <a href="../scr-05-result-entry/SCR-05-Result-Entry-and-PDF.html" class="px-md py-sm rounded-md bg-high-soft/50 hover:bg-high-soft border border-high/20 flex items-center justify-between gap-sm transition-colors">
+              <div class="flex items-center gap-sm min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-high shrink-0" aria-hidden="true">error</span>
+                <span class="font-semibold text-ink truncate">Muhammad Tariq</span>
+                <span class="px-xs py-[1px] rounded bg-surface font-label text-label text-primary tabular-nums">12/26</span>
+                <span class="font-body text-[13px] text-high truncate">HIGH WBC (14.8) · LOW Hb (10.6)</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-ink-soft shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+            <a href="../scr-05-result-entry/SCR-05-Result-Entry-and-PDF.html" class="px-md py-sm rounded-md bg-high-soft/50 hover:bg-high-soft border border-high/20 flex items-center justify-between gap-sm transition-colors">
+              <div class="flex items-center gap-sm min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-high shrink-0" aria-hidden="true">error</span>
+                <span class="font-semibold text-ink truncate">Zainab Raza</span>
+                <span class="px-xs py-[1px] rounded bg-surface font-label text-label text-primary tabular-nums">12/23</span>
+                <span class="font-body text-[13px] text-high truncate">ABNORMAL TSH (9.4 mIU/L)</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-ink-soft shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- WARNING -->
+        <div>
+          <p class="font-label text-label text-warning uppercase tracking-wider mb-xs">WARNING · Pending Results (2)</p>
+          <div class="flex flex-col gap-xs">
+            <a href="../scr-05-result-entry/SCR-05-Result-Entry-and-PDF.html" class="px-md py-sm rounded-md bg-warning-soft/50 hover:bg-warning-soft border border-warning/20 flex items-center justify-between gap-sm transition-colors">
+              <div class="flex items-center gap-sm min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-warning shrink-0" aria-hidden="true">pending_actions</span>
+                <span class="font-semibold text-ink truncate">Sanaullah Malik</span>
+                <span class="px-xs py-[1px] rounded bg-surface font-label text-label text-primary tabular-nums">12/24</span>
+                <span class="font-body text-[13px] text-warning truncate">LFT awaiting 3 parameters</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-ink-soft shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+            <a href="../scr-05-result-entry/SCR-05-Result-Entry-and-PDF.html" class="px-md py-sm rounded-md bg-warning-soft/50 hover:bg-warning-soft border border-warning/20 flex items-center justify-between gap-sm transition-colors">
+              <div class="flex items-center gap-sm min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-warning shrink-0" aria-hidden="true">pending_actions</span>
+                <span class="font-semibold text-ink truncate">Hamza Javed</span>
+                <span class="px-xs py-[1px] rounded bg-surface font-label text-label text-primary tabular-nums">12/21</span>
+                <span class="font-body text-[13px] text-warning truncate">Lipid Profile pending verification</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-ink-soft shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- INFO -->
+        <div>
+          <p class="font-label text-label text-primary uppercase tracking-wider mb-xs">INFO · Unpaid Balances (2)</p>
+          <div class="flex flex-col gap-xs">
+            <a href="../scr-06-patients-dues/SCR-06-Patients-and-Dues.html" class="px-md py-sm rounded-md bg-aqua/10 hover:bg-aqua/20 border border-aqua/25 flex items-center justify-between gap-sm transition-colors">
+              <div class="flex items-center gap-sm min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">payments</span>
+                <span class="font-semibold text-ink truncate">Ruqayya Bibi</span>
+                <span class="px-xs py-[1px] rounded bg-surface font-label text-label text-primary tabular-nums">12/22</span>
+                <span class="font-body text-[13px] text-ink-soft truncate tabular-nums">Balance due: Rs. 4,200</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-ink-soft shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+            <a href="../scr-06-patients-dues/SCR-06-Patients-and-Dues.html" class="px-md py-sm rounded-md bg-aqua/10 hover:bg-aqua/20 border border-aqua/25 flex items-center justify-between gap-sm transition-colors">
+              <div class="flex items-center gap-sm min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">payments</span>
+                <span class="font-semibold text-ink truncate">Farhana Yasmeen</span>
+                <span class="px-xs py-[1px] rounded bg-surface font-label text-label text-primary tabular-nums">12/19</span>
+                <span class="font-body text-[13px] text-ink-soft truncate tabular-nums">Balance due: Rs. 1,800</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-ink-soft shrink-0" aria-hidden="true">chevron_right</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- All-clear Empty State Variant -->
+    <section class="w-[340px] max-w-full h-[260px] rounded-xl bg-surface/90 backdrop-blur-2xl border border-surface shadow-[0_24px_60px_rgba(6,51,63,0.22)] p-xl flex flex-col items-center justify-center text-center gap-sm">
+      <div class="w-[52px] h-[52px] rounded-full bg-success-soft text-success flex items-center justify-center">
+        <span class="material-symbols-outlined text-[28px]" aria-hidden="true">task_alt</span>
+      </div>
+      <h2 class="font-title text-[17px] font-semibold text-ink">All Clear</h2>
+      <p class="font-body text-body text-ink-soft">No critical flags, pending reports, or overdue balances right now.</p>
+      <span class="px-md py-xs rounded-full bg-canvas border border-border font-label text-label text-ink-soft">Empty-state variant</span>
+    </section>
+
+  </main>
+
+
+</body></html>

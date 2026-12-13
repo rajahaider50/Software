@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Homigo Care — Diagnostic Lab Suite</title>
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/components.css" />
+</head>
+<body data-vfx="Full">
+  <!-- Ambient Drifting Aurora + Local 2% Texture -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="aurora-blob aurora-aqua"></div>
+    <div class="aurora-blob aurora-coral"></div>
+    <div class="noise-layer"></div>
+  </div>
+
+  <!-- Pointer Aura & Coral Trailing Dot (disabled while typing & on Result Entry) -->
+  <div id="cursor-glow" class="cursor-glow" aria-hidden="true"></div>
+  <div id="cursor-dot" class="cursor-dot" aria-hidden="true"></div>
+
+  <!-- SCR-01: 3.2s Layered Homigo Care Brand Intro (Click or Esc to skip) -->
+  <div id="intro-overlay" class="intro-overlay" role="dialog" aria-label="Homigo Care Welcome Intro">
+    <div class="intro-aurora-1"></div>
+    <div class="intro-aurora-2"></div>
+    <div class="intro-stage">
+      <img class="intro-layer layer-roof" src="assets/brand/roof.png" alt="" />
+      <img class="intro-layer layer-hand-l" src="assets/brand/hand_left.png" alt="" />
+      <img class="intro-layer layer-hand-r" src="assets/brand/hand_right.png" alt="" />
+      <img class="intro-layer layer-heart" src="assets/brand/heart.png" alt="" />
+      <img class="intro-layer layer-swoosh" src="assets/brand/swoosh.png" alt="" />
+      <img class="intro-layer layer-wordmark" src="assets/brand/wordmark.png" alt="Homigo Care" />
+      <img class="intro-layer layer-tagline" src="assets/brand/tagline.png" alt="Because Care Begins at Home" />
+    </div>
+    <span class="intro-skip">Click anywhere or press Esc to skip</span>
+  </div>
+
+  <!-- Main Shell Root -->
+  <div id="app-root" style="width:100%;height:100%;"></div>
+
+  <!-- Toast Stack -->
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="js/icons.js"></script>
+  <script src="js/motion.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/bridge.js"></script>
+  <script src="js/screens_core.js"></script>
+  <script src="js/screens_admin.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

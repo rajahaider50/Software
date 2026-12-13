@@ -1,8 +1,8 @@
 @echo off
 echo ==================================================================
-echo   Building PathologyLabPro Master Suite (EXEs + Master Setup)
+echo   Building Homigo Care Lab Suite (pywebview EXEs + Master Setup)
 echo ==================================================================
-python -m pip install --upgrade pip pyinstaller reportlab
+python -m pip install --upgrade pip pyinstaller reportlab pywebview
 echo.
 echo [1/3] Building SecretKeyGenerator.exe ...
 python -m PyInstaller --clean -y SecretKeyGenerator.spec

@@ -9,12 +9,20 @@ from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from database import get_conn
 
 
+def _esc(value):
+    return (
+        str(value or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
 def _format_styled_brand_name(raw_name):
     txt = (raw_name or "").strip()
     if not txt:
         return ""
-    safe_txt = txt.replace("&", "&amp;")
-    return f'<font name="Helvetica-Bold" size="18" color="#0B2545">{safe_txt.upper()}</font>'
+    return f'<font name="Helvetica-Bold" size="18" color="#09677E">{_esc(txt.upper())}</font>'
 
 
 def generate_lab_report_pdf(order_id, output_path):
@@ -53,7 +61,7 @@ def generate_lab_report_pdf(order_id, output_path):
             fontName="Helvetica-Bold",
             fontSize=18,
             leading=22,
-            textColor=colors.HexColor("#0B2545"),
+            textColor=colors.HexColor("#06333F"),
             alignment=TA_CENTER,
             spaceAfter=2,
         )
@@ -62,7 +70,7 @@ def generate_lab_report_pdf(order_id, output_path):
             fontName="Times-Italic",
             fontSize=10,
             leading=13,
-            textColor=colors.HexColor("#1E3A8A"),
+            textColor=colors.HexColor("#09677E"),
             alignment=TA_CENTER,
             spaceAfter=2,
         )
@@ -76,9 +84,9 @@ def generate_lab_report_pdf(order_id, output_path):
         )
 
         brand_html = _format_styled_brand_name(settings.get("lab_name") or "")
-        tagline_txt = (settings.get("tagline") or "").strip().replace("&", "&amp;")
-        addr_txt = (settings.get("address") or "").strip().replace("&", "&amp;")
-        phone_txt = (settings.get("phone") or "").strip().replace("&", "&amp;")
+        tagline_txt = _esc((settings.get("tagline") or "").strip())
+        addr_txt = _esc((settings.get("address") or "").strip())
+        phone_txt = _esc((settings.get("phone") or "").strip())
         contact_line = " | ".join([x for x in [addr_txt, f"Ph: {phone_txt}" if phone_txt else ""] if x])
 
         header_text = [Paragraph(brand_html, title_style)]
@@ -91,7 +99,7 @@ def generate_lab_report_pdf(order_id, output_path):
         hdr_table.setStyle(
             TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LINEBELOW", (0, 0), (-1, -1), 1.6, colors.HexColor("#0B2545")),
+                ("LINEBELOW", (0, 0), (-1, -1), 1.6, colors.HexColor("#09677E")),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
             ])
         )
@@ -102,9 +110,9 @@ def generate_lab_report_pdf(order_id, output_path):
     val = ParagraphStyle("PVal", fontName="Times-BoldItalic", fontSize=10.5)
     age_sex = f"{order.get('age_text') or '-'} / {order.get('gender') or '-'}"
     p_data = [
-        [Paragraph("ID No", lbl), Paragraph(order["lab_no"], val), Paragraph("Date", lbl), Paragraph(order.get("reporting_date") or "", val)],
-        [Paragraph("Name", lbl), Paragraph(order["patient_name"], val), Paragraph("Age/Sex", lbl), Paragraph(age_sex, val)],
-        [Paragraph("Ref By", lbl), Paragraph(order.get("ref_by") or "Self", val), Paragraph("Spec", lbl), Paragraph(order.get("specimen") or "Blood", val)],
+        [Paragraph("ID No", lbl), Paragraph(_esc(order["lab_no"]), val), Paragraph("Date", lbl), Paragraph(_esc(order.get("reporting_date") or ""), val)],
+        [Paragraph("Name", lbl), Paragraph(_esc(order["patient_name"]), val), Paragraph("Age/Sex", lbl), Paragraph(_esc(age_sex), val)],
+        [Paragraph("Ref By", lbl), Paragraph(_esc(order.get("ref_by") or "Self"), val), Paragraph("Spec", lbl), Paragraph(_esc(order.get("specimen") or "Blood"), val)],
     ]
     p_table = Table(p_data, colWidths=[22 * mm, 68 * mm, 24 * mm, 66 * mm])
     p_table.setStyle(
@@ -131,8 +139,8 @@ def generate_lab_report_pdf(order_id, output_path):
     note_style = ParagraphStyle("NoteSt", fontName="Times-BoldItalic", fontSize=9.5, spaceBefore=6, spaceAfter=4)
 
     for tid, items in grouped.items():
-        t_name = items[0]["test_name"]
-        t_note = items[0].get("test_note") or ""
+        t_name = _esc(items[0]["test_name"])
+        t_note = _esc(items[0].get("test_note") or "")
         story.append(Paragraph(t_name, test_heading_style))
         story.append(Spacer(1, 2 * mm))
         table_rows = [[
@@ -142,15 +150,15 @@ def generate_lab_report_pdf(order_id, output_path):
             Paragraph("NORMAL RANGE", th_style),
         ]]
         for it in items:
-            res_txt = it.get("result_value") or ""
-            flag = it.get("flag") or ""
+            res_txt = _esc(it.get("result_value") or "")
+            flag = _esc(it.get("flag") or "")
             if flag in ("HIGH", "LOW", "ABNORMAL"):
                 res_txt = f"<u>{res_txt} ({flag})</u>"
             table_rows.append([
-                Paragraph(it["param_name"], td_left),
+                Paragraph(_esc(it["param_name"]), td_left),
                 Paragraph(res_txt, td_center),
-                Paragraph(it.get("unit") or "", td_center),
-                Paragraph((it.get("normal_range") or "").replace("\n", "<br/>"), td_center),
+                Paragraph(_esc(it.get("unit") or ""), td_center),
+                Paragraph(_esc(it.get("normal_range") or "").replace("\n", "<br/>"), td_center),
             ])
         r_table = Table(table_rows, colWidths=[52 * mm, 38 * mm, 26 * mm, 64 * mm])
         r_table.setStyle(
@@ -170,13 +178,13 @@ def generate_lab_report_pdf(order_id, output_path):
         story.append(Spacer(1, 5 * mm))
 
     date_style = ParagraphStyle("DtSt", fontName="Times-BoldItalic", fontSize=10, leading=14)
-    story.append(Paragraph(f"Collection Date: &nbsp; {order.get('collection_date') or ''}", date_style))
-    story.append(Paragraph(f"Reporting Date: &nbsp;&nbsp; {order.get('reporting_date') or ''}", date_style))
+    story.append(Paragraph(f"Collection Date: &nbsp; {_esc(order.get('collection_date') or '')}", date_style))
+    story.append(Paragraph(f"Reporting Date: &nbsp;&nbsp; {_esc(order.get('reporting_date') or '')}", date_style))
     story.append(Spacer(1, 5 * mm))
 
     if settings.get("footer_note"):
         promo_style = ParagraphStyle("Promo", fontName="Times-BoldItalic", fontSize=10, alignment=TA_CENTER, leading=13)
-        story.append(Paragraph(settings["footer_note"], promo_style))
+        story.append(Paragraph(_esc(settings["footer_note"]), promo_style))
         story.append(Spacer(1, 14 * mm))
 
     signers = json.loads(settings.get("signers_json") or "[]")
@@ -184,7 +192,7 @@ def generate_lab_report_pdf(order_id, output_path):
         sig_style = ParagraphStyle("SigSt", fontName="Times-BoldItalic", fontSize=9.5, leading=12)
         sig_cells = []
         for s in signers[:3]:
-            txt = f"<b>{s.get('name', '')}</b><br/>{s.get('title', '').replace(chr(10), '<br/>')}"
+            txt = f"<b>{_esc(s.get('name', ''))}</b><br/>{_esc(s.get('title', '')).replace(chr(10), '<br/>')}"
             sig_cells.append(Paragraph(txt, sig_style))
         while len(sig_cells) < 3:
             sig_cells.append("")
@@ -220,7 +228,7 @@ def generate_receipt_pdf(order_id, output_path, test_items=None):
     conn.close()
 
     doc = SimpleDocTemplate(output_path, pagesize=(80 * mm, 190 * mm), leftMargin=5 * mm, rightMargin=5 * mm, topMargin=6 * mm, bottomMargin=6 * mm)
-    st_c = ParagraphStyle("RC", fontName="Helvetica-Bold", fontSize=11.5, leading=14, textColor=colors.HexColor("#0B2545"), alignment=TA_CENTER)
+    st_c = ParagraphStyle("RC", fontName="Helvetica-Bold", fontSize=11.5, leading=14, textColor=colors.HexColor("#06333F"), alignment=TA_CENTER)
     st_s = ParagraphStyle("RS", fontName="Helvetica", fontSize=8, alignment=TA_CENTER)
     st_l = ParagraphStyle("RL", fontName="Helvetica", fontSize=8.5, leading=12)
     st_r = ParagraphStyle("RR", fontName="Helvetica", fontSize=8.5, leading=12, alignment=TA_RIGHT)
@@ -231,22 +239,22 @@ def generate_receipt_pdf(order_id, output_path, test_items=None):
     paid = float(order["paid_amount"] or 0)
     balance = net_fee - paid
 
-    brand_rcpt = (settings.get("lab_name") or "").strip().upper().replace("&", "&amp;")
+    brand_rcpt = _esc((settings.get("lab_name") or "").strip().upper())
     story = [
         Paragraph(brand_rcpt, st_c),
-        Paragraph(settings.get("phone") or "", st_s),
+        Paragraph(_esc(settings.get("phone") or ""), st_s),
         Paragraph("<b>PATIENT TEST RECEIPT</b>", st_s),
         Spacer(1, 3 * mm),
-        Paragraph(f"<b>Lab ID:</b> {order['lab_no']} &nbsp;&nbsp; <b>Date:</b> {order['collection_date']}", st_l),
-        Paragraph(f"<b>Patient:</b> {order['patient_name']} ({order['age_text']}/{order['gender']})", st_l),
-        Paragraph(f"<b>Ref By:</b> {order['ref_by']}", st_l),
+        Paragraph(f"<b>Lab ID:</b> {_esc(order['lab_no'])} &nbsp;&nbsp; <b>Date:</b> {_esc(order['collection_date'])}", st_l),
+        Paragraph(f"<b>Patient:</b> {_esc(order['patient_name'])} ({_esc(order['age_text'])}/{_esc(order['gender'])})", st_l),
+        Paragraph(f"<b>Ref By:</b> {_esc(order['ref_by'])}", st_l),
         Spacer(1, 3 * mm),
     ]
 
     item_rows = [[Paragraph("<b>Test</b>", st_l), Paragraph("<b>Charges</b>", st_r)]]
     for it in test_items:
         item_rows.append([
-            Paragraph(str(it.get("name", "")), st_l),
+            Paragraph(_esc(it.get("name", "")), st_l),
             Paragraph(f"Rs. {float(it.get('fee', 0)):.0f}", st_r),
         ])
     tbl = Table(item_rows, colWidths=[45 * mm, 25 * mm])

@@ -11,6 +11,7 @@ import {
   Download,
   FileCode2,
   AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import { apiFetch, downloadProtectedFile } from '../lib/api';
 import type { LicenseKeyRecord, StaffUser } from '../types/lab';
@@ -21,18 +22,15 @@ export function AdminAccessView() {
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [desktopFiles, setDesktopFiles] = useState<Array<{ name: string; size: number }>>([]);
 
-  // Secret Key Generator state
   const [days, setDays] = useState('30');
   const [hours, setHours] = useState('0');
   const [label, setLabel] = useState('');
   const [generatedKey, setGeneratedKey] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Key Validator state
   const [testKey, setTestKey] = useState('');
   const [validateResult, setValidateResult] = useState<{ valid: boolean; message: string } | null>(null);
 
-  // Staff User state
   const [uname, setUname] = useState('');
   const [fname, setFname] = useState('');
   const [upass, setUpass] = useState('');
@@ -67,6 +65,19 @@ export function AdminAccessView() {
       setLabel('');
       await loadAll();
       setNotice({ type: 'ok', text: `Secret Key generated (${res.license_key}), expires ${res.expires_at}` });
+    } catch (e) {
+      setNotice({ type: 'err', text: (e as Error).message });
+    }
+  }
+
+  async function handleActivateKey(keyStr: string) {
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ message: string }>('/api/license-keys/activate', {
+        method: 'POST',
+        body: JSON.stringify({ key: keyStr }),
+      });
+      setNotice({ type: 'ok', text: res.message });
     } catch (e) {
       setNotice({ type: 'err', text: (e as Error).message });
     }
@@ -111,7 +122,17 @@ export function AdminAccessView() {
       setFname('');
       setUpass('');
       await loadAll();
-      setNotice({ type: 'ok', text: 'Staff user saved/updated.' });
+      setNotice({ type: 'ok', text: 'Staff user saved cleanly.' });
+    } catch (e) {
+      setNotice({ type: 'err', text: (e as Error).message });
+    }
+  }
+
+  async function handleApproveUser(id: number) {
+    try {
+      await apiFetch(`/api/users/${id}/approve`, { method: 'PATCH' });
+      await loadAll();
+      setNotice({ type: 'ok', text: 'Pending staff account approved and activated.' });
     } catch (e) {
       setNotice({ type: 'err', text: (e as Error).message });
     }
@@ -138,18 +159,18 @@ export function AdminAccessView() {
   return (
     <PageTransition pageKey="admin-access">
       <AnimatedPageHeader
-        title="Secret Key Generator, Staff & Desktop Suite"
-        subtitle="Generate time-limited license keys, manage staff login credentials, and download fixed Windows Python source files."
+        title="Secret Keys, Staff Approvals & Desktop Bundle"
+        subtitle="Generate time-limited branch license keys, approve pending accounts, and download the Windows pywebview desktop source."
       />
 
       {notice ? (
         <motion.div
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm ${
+          className={`flex items-center gap-2 rounded-[14px] border px-4 py-2.5 text-sm font-medium ${
             notice.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
+              ? 'border-[#067647]/25 bg-[#E6F6EE] text-[#067647]'
+              : 'border-[#B42318]/25 bg-[#FEECEB] text-[#B42318]'
           }`}
         >
           {notice.type === 'ok' ? <ShieldCheck className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
@@ -157,14 +178,13 @@ export function AdminAccessView() {
         </motion.div>
       ) : null}
 
-      {/* Secret Key Generator Section */}
-      <GlassPanel>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/75 pb-4">
+      <GlassPanel solid>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D6E8EB] pb-4">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="h-5 w-5 text-sky-700" />
+            <KeyRound className="h-5 w-5 text-[#09677E]" />
             <div>
-              <h2 className="font-display text-base font-bold text-slate-900">Private Secret Key Generator</h2>
-              <p className="text-xs text-slate-500">Time-limited access keys stored directly in pathology_lab.db</p>
+              <h2 className="font-display text-base font-bold text-[#0B3B45]">Private Secret Key Generator</h2>
+              <p className="text-xs text-[#4A6670]">Time-limited access keys stored in pathology_lab.db</p>
             </div>
           </div>
 
@@ -173,7 +193,7 @@ export function AdminAccessView() {
               value={testKey}
               onChange={(e) => setTestKey(e.target.value)}
               placeholder="Verify key (e.g. LAB-30D-...)"
-              className="font-mono-num h-9 w-56 rounded-xl border border-slate-200 bg-white px-3 text-xs uppercase focus:border-sky-600 focus:outline-none"
+              className="font-mono-num h-9 w-56 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-xs uppercase text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
             />
             <TactileButton variant="secondary" onClick={handleValidateKey} className="h-9 px-3 text-xs">
               Verify Key
@@ -183,8 +203,10 @@ export function AdminAccessView() {
 
         {validateResult ? (
           <div
-            className={`mt-3 rounded-xl border px-3.5 py-2 text-xs font-medium ${
-              validateResult.valid ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700'
+            className={`mt-3 rounded-[10px] border px-3.5 py-2 text-xs font-semibold ${
+              validateResult.valid
+                ? 'border-[#067647]/25 bg-[#E6F6EE] text-[#067647]'
+                : 'border-[#B42318]/25 bg-[#FEECEB] text-[#B42318]'
             }`}
           >
             {validateResult.message}
@@ -193,34 +215,34 @@ export function AdminAccessView() {
 
         <div className="mt-4 grid gap-3 sm:grid-cols-12">
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Days</label>
+            <label className="mb-1 block text-xs font-semibold text-[#4A6670]">Days</label>
             <input
               type="number"
               value={days}
               onChange={(e) => setDays(e.target.value)}
-              className="font-mono-num h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45]"
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Extra Hours</label>
+            <label className="mb-1 block text-xs font-semibold text-[#4A6670]">Extra Hours</label>
             <input
               type="number"
               value={hours}
               onChange={(e) => setHours(e.target.value)}
-              className="font-mono-num h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45]"
             />
           </div>
           <div className="sm:col-span-5">
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Client / Note</label>
+            <label className="mb-1 block text-xs font-semibold text-[#4A6670]">Client / Branch Note</label>
             <input
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. City Diagnostic Branch"
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              placeholder="e.g. Homigo Diagnostic Main Branch"
+              className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45]"
             />
           </div>
           <div className="flex items-end sm:col-span-3">
-            <TactileButton onClick={handleGenerateKey} className="w-full">
+            <TactileButton variant="accent" onClick={handleGenerateKey} className="w-full">
               <KeyRound className="h-4 w-4" />
               <span>Generate Secret Key</span>
             </TactileButton>
@@ -228,53 +250,67 @@ export function AdminAccessView() {
         </div>
 
         {generatedKey ? (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50/80 px-4 py-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#D6E8EB] bg-[#E3F6F8] px-4 py-3">
             <div>
-              <span className="text-xs font-semibold text-slate-600">Generated Key:</span>
-              <p className="font-mono-num text-base font-bold text-[#0B2545]">{generatedKey}</p>
+              <span className="text-xs font-semibold text-[#4A6670]">Generated Key:</span>
+              <p className="font-mono-num text-base font-bold text-[#06333F]">{generatedKey}</p>
             </div>
-            <TactileButton variant="secondary" onClick={handleCopyKey}>
-              {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-              <span>{copied ? 'Copied' : 'Copy Key'}</span>
-            </TactileButton>
+            <div className="flex items-center gap-2">
+              <TactileButton variant="secondary" onClick={handleCopyKey}>
+                {copied ? <Check className="h-4 w-4 text-[#067647]" /> : <Copy className="h-4 w-4" />}
+                <span>{copied ? 'Copied' : 'Copy Key'}</span>
+              </TactileButton>
+              <TactileButton onClick={() => handleActivateKey(generatedKey)}>
+                <span>Activate Now</span>
+              </TactileButton>
+            </div>
           </div>
         ) : null}
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+              <tr className="border-b border-[#D6E8EB] text-xs font-semibold text-[#4A6670]">
                 <th className="py-2 pr-3">ID</th>
                 <th className="py-2 pr-3">Key</th>
-                <th className="py-2 pr-3">Client / Note</th>
+                <th className="py-2 pr-3">Branch / Note</th>
                 <th className="py-2 pr-3">Expires At</th>
                 <th className="py-2 pr-3">Status</th>
                 <th className="py-2 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200/60">
+            <tbody className="divide-y divide-[#D6E8EB]/60">
               {keys.map((k) => (
-                <tr key={k.id} className="hover:bg-white/60">
-                  <td className="font-mono-num py-2 pr-3 text-xs text-slate-500">{k.id}</td>
-                  <td className="font-mono-num py-2 pr-3 font-semibold text-[#0B2545]">{k.license_key}</td>
-                  <td className="py-2 pr-3 text-slate-600">{k.label || '-'}</td>
-                  <td className="font-mono-num py-2 pr-3 text-xs text-slate-600">{k.expires_at}</td>
+                <tr key={k.id} className="h-11 hover:bg-[#F4FAFB]">
+                  <td className="font-mono-num py-2 pr-3 text-xs text-[#4A6670]">{k.id}</td>
+                  <td className="font-mono-num py-2 pr-3 font-semibold text-[#09677E]">{k.license_key}</td>
+                  <td className="py-2 pr-3 text-[#4A6670]">{k.label || '-'}</td>
+                  <td className="font-mono-num py-2 pr-3 text-xs text-[#4A6670]">{k.expires_at}</td>
                   <td className="py-2 pr-3">
                     <StatusIndicator status={k.computed_status} />
                   </td>
                   <td className="py-2 text-right">
                     <div className="inline-flex items-center gap-1.5">
+                      {k.computed_status === 'Active' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleActivateKey(k.license_key)}
+                          className="cursor-pointer rounded-[10px] bg-[#E3F6F8] px-2.5 py-1 text-xs font-semibold text-[#09677E] hover:bg-[#d1eff2]"
+                        >
+                          Activate
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => handleToggleKey(k.id, k.is_active)}
-                        className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="cursor-pointer rounded-[10px] border border-[#D6E8EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#0B3B45] hover:bg-[#F4FAFB]"
                       >
                         {k.is_active ? 'Disable' : 'Enable'}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteKey(k.id)}
-                        className="cursor-pointer rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                        className="cursor-pointer rounded-lg p-1.5 text-[#B42318] hover:bg-[#FEECEB]"
                         aria-label="Delete key"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -288,12 +324,11 @@ export function AdminAccessView() {
         </div>
       </GlassPanel>
 
-      {/* Staff Users & Fixed Desktop Source Downloads */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <GlassPanel className="lg:col-span-7">
-          <div className="flex items-center gap-2 border-b border-slate-200/75 pb-3">
-            <UserPlus className="h-5 w-5 text-sky-700" />
-            <h2 className="font-display text-base font-bold text-slate-900">Staff Users & Login IDs</h2>
+        <GlassPanel solid className="lg:col-span-7">
+          <div className="flex items-center gap-2 border-b border-[#D6E8EB] pb-3">
+            <UserPlus className="h-5 w-5 text-[#09677E]" />
+            <h2 className="font-display text-base font-bold text-[#0B3B45]">Staff Users & Pending Approvals</h2>
           </div>
 
           <div className="mt-4 grid gap-2.5 sm:grid-cols-12">
@@ -301,38 +336,38 @@ export function AdminAccessView() {
               value={uname}
               onChange={(e) => setUname(e.target.value)}
               placeholder="Login ID"
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:col-span-3"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-xs text-[#0B3B45] sm:col-span-3"
             />
             <input
               value={fname}
               onChange={(e) => setFname(e.target.value)}
               placeholder="Full Name"
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:col-span-3"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-xs text-[#0B3B45] sm:col-span-3"
             />
             <input
               value={upass}
               onChange={(e) => setUpass(e.target.value)}
-              placeholder="Password"
+              placeholder="Password (min 6)"
               type="password"
-              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:col-span-2"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-xs text-[#0B3B45] sm:col-span-2"
             />
             <select
               value={urole}
               onChange={(e) => setUrole(e.target.value as 'Admin' | 'Operator')}
-              className="h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs sm:col-span-2"
+              className="h-10 rounded-[10px] border border-[#D6E8EB] bg-white px-2 text-xs text-[#0B3B45] sm:col-span-2"
             >
               <option value="Operator">Operator</option>
               <option value="Admin">Admin</option>
             </select>
-            <TactileButton onClick={handleSaveUser} className="h-9 px-3 text-xs sm:col-span-2">
-              Save User
+            <TactileButton onClick={handleSaveUser} className="h-10 px-3 text-xs sm:col-span-2">
+              Save
             </TactileButton>
           </div>
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                <tr className="border-b border-[#D6E8EB] text-xs font-semibold text-[#4A6670]">
                   <th className="py-2 pr-3">Username</th>
                   <th className="py-2 pr-3">Full Name</th>
                   <th className="py-2 pr-3">Role</th>
@@ -340,22 +375,33 @@ export function AdminAccessView() {
                   <th className="py-2 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200/60">
+              <tbody className="divide-y divide-[#D6E8EB]/60">
                 {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="font-mono-num py-2 pr-3 font-semibold text-slate-900">{u.username}</td>
-                    <td className="py-2 pr-3 text-slate-700">{u.full_name}</td>
-                    <td className="py-2 pr-3 text-xs text-slate-600">{u.role}</td>
+                  <tr key={u.id} className="h-11">
+                    <td className="font-mono-num py-2 pr-3 font-semibold text-[#0B3B45]">{u.username}</td>
+                    <td className="py-2 pr-3 text-[#4A6670]">{u.full_name}</td>
+                    <td className="py-2 pr-3 text-xs text-[#4A6670]">{u.role}</td>
                     <td className="py-2 pr-3">
-                      <StatusIndicator status={u.is_active ? 'Active' : 'Disabled'} />
+                      <StatusIndicator status={u.is_active ? 'Active' : 'Pending'} />
                     </td>
                     <td className="py-2 text-right">
                       {u.username !== 'admin' ? (
                         <div className="inline-flex items-center gap-1.5">
+                          {!u.is_active ? (
+                            <button
+                              type="button"
+                              onClick={() => handleApproveUser(u.id)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-[10px] bg-[#E6F6EE] px-2.5 py-1 text-xs font-bold text-[#067647]"
+                              title="Approve user"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>Approve</span>
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => handleToggleUser(u.id)}
-                            className="cursor-pointer rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
+                            className="cursor-pointer rounded-[10px] border border-[#D6E8EB] bg-white p-1.5 text-[#0B3B45] hover:bg-[#F4FAFB]"
                             title="Enable/Disable user"
                           >
                             <Power className="h-3.5 w-3.5" />
@@ -363,14 +409,14 @@ export function AdminAccessView() {
                           <button
                             type="button"
                             onClick={() => handleDeleteUser(u.id)}
-                            className="cursor-pointer rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                            className="cursor-pointer rounded-lg p-1.5 text-[#B42318] hover:bg-[#FEECEB]"
                             title="Delete user"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-400">Protected</span>
+                        <span className="text-xs text-[#4A6670]">Protected</span>
                       )}
                     </td>
                   </tr>
@@ -380,35 +426,35 @@ export function AdminAccessView() {
           </div>
         </GlassPanel>
 
-        <GlassPanel className="lg:col-span-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 pb-3">
+        <GlassPanel solid className="lg:col-span-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D6E8EB] pb-3">
             <div className="flex items-center gap-2">
-              <FileCode2 className="h-5 w-5 text-sky-700" />
+              <FileCode2 className="h-5 w-5 text-[#09677E]" />
               <div>
-                <h2 className="font-display text-base font-bold text-slate-900">Fixed Windows Desktop Source</h2>
-                <p className="text-xs text-slate-500">Splash screen, sound effects, charts & fixed 8.5 TclError</p>
+                <h2 className="font-display text-base font-bold text-[#0B3B45]">Windows Desktop Suite Source</h2>
+                <p className="text-xs text-[#4A6670]">pywebview + Edge WebView2 + scrypt + Inno Setup</p>
               </div>
             </div>
             <TactileButton
-              onClick={() => downloadProtectedFile('/api/desktop/download-zip', 'PathologyLabPro_Source_Bundle.zip')}
-              className="h-8 px-3 text-xs"
+              onClick={() => downloadProtectedFile('/api/desktop/download-zip', 'HomigoCare_LabSuite_Desktop_Bundle.zip')}
+              className="h-9 px-3 text-xs"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Download .zip</span>
             </TactileButton>
           </div>
 
-          <div className="mt-4 divide-y divide-slate-200/60">
+          <div className="mt-4 divide-y divide-[#D6E8EB]/60">
             {desktopFiles.map((f) => (
               <div key={f.name} className="flex items-center justify-between py-2.5 text-sm">
                 <div>
-                  <p className="font-mono-num text-xs font-semibold text-slate-900">{f.name}</p>
-                  <p className="font-mono-num text-[11px] text-slate-500">{(f.size / 1024).toFixed(1)} KB</p>
+                  <p className="font-mono-num text-xs font-semibold text-[#0B3B45]">{f.name}</p>
+                  <p className="font-mono-num text-[11px] text-[#4A6670]">{(f.size / 1024).toFixed(1)} KB</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => downloadProtectedFile(`/api/desktop/download?file=${encodeURIComponent(f.name)}`, f.name)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-[#D6E8EB] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0B3B45] hover:bg-[#F4FAFB]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Download</span>

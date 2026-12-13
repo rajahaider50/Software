@@ -10,14 +10,14 @@ export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[],
   if (settings.show_header === 1) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(17);
-    doc.setTextColor(11, 37, 69);
-    doc.text((settings.lab_name || 'PATHOLOGY LAB').toUpperCase(), 105, y + 4, { align: 'center' });
+    doc.setTextColor(6, 51, 63);
+    doc.text((settings.lab_name || 'HOMIGO CARE DIAGNOSTIC LABORATORY').toUpperCase(), 105, y + 4, { align: 'center' });
     y += 9;
 
     if (settings.tagline) {
       doc.setFont('times', 'italic');
       doc.setFontSize(10);
-      doc.setTextColor(30, 58, 138);
+      doc.setTextColor(9, 103, 126);
       doc.text(settings.tagline, 105, y, { align: 'center' });
       y += 5;
     }
@@ -26,12 +26,12 @@ export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[],
     if (contact) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
-      doc.setTextColor(51, 65, 85);
+      doc.setTextColor(74, 102, 112);
       doc.text(contact, 105, y, { align: 'center' });
       y += 4;
     }
 
-    doc.setDrawColor(11, 37, 69);
+    doc.setDrawColor(9, 103, 126);
     doc.setLineWidth(0.6);
     doc.line(15, y + 1, 195, y + 1);
     y += 7;

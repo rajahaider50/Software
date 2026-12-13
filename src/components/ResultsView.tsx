@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Save, FileText, AlertCircle, CheckCircle2, ClipboardList } from 'lucide-react';
+import { Save, FileText, AlertCircle, CheckCircle2, ClipboardList, Copy, Check } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { generateLabReportPdf } from '../lib/pdfGenerator';
 import type { LabOrder, LabSettings, OrderResultRow } from '../types/lab';
@@ -19,6 +19,7 @@ export function ResultsView({
   const [settings, setSettings] = useState<LabSettings | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [copiedWa, setCopiedWa] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
@@ -59,14 +60,22 @@ export function ResultsView({
       prev.map((r) => {
         if (r.id !== rowId) return r;
         let nextFlag = r.flag;
-        const num = Number(value.trim());
-        if (value.trim() !== '' && !Number.isNaN(num)) {
+        const trimmed = value.trim();
+        const num = Number(trimmed);
+        if (trimmed !== '' && !Number.isNaN(num)) {
           if (r.min_val !== null && r.min_val !== undefined && num < Number(r.min_val)) {
             nextFlag = 'LOW';
           } else if (r.max_val !== null && r.max_val !== undefined && num > Number(r.max_val)) {
             nextFlag = 'HIGH';
           } else if (r.min_val !== null || r.max_val !== null) {
-            nextFlag = '';
+            nextFlag = 'NORMAL';
+          }
+        } else {
+          const low = trimmed.toLowerCase();
+          if (['positive', 'reactive', 'detected', 'present'].some((k) => low.includes(k))) {
+            nextFlag = 'ABNORMAL';
+          } else if (['negative', 'non-reactive', 'absent'].some((k) => low.includes(k))) {
+            nextFlag = 'NORMAL';
           }
         }
         return { ...r, result_value: value, flag: nextFlag };
@@ -102,32 +111,56 @@ export function ResultsView({
     }
   }
 
+  async function handleCopyWhatsApp() {
+    if (!order) return;
+    const lines = [
+      `*${settings?.lab_name || 'HOMIGO CARE DIAGNOSTIC LABORATORY'}*`,
+      `Lab ID: ${order.lab_no} | Patient: ${order.patient_name}`,
+      `Date: ${order.reporting_date || '-'} | Status: ${order.status}`,
+      '',
+    ];
+    for (const [, grp] of grouped) {
+      lines.push(`*${grp.testName}*`);
+      for (const r of grp.items) {
+        if (!r.result_value) continue;
+        lines.push(`- ${r.param_name}: ${r.result_value} ${r.unit || ''} ${r.flag && r.flag !== 'NORMAL' ? `[${r.flag}]` : ''}`.trim());
+      }
+    }
+    await navigator.clipboard.writeText(lines.join('\n'));
+    setCopiedWa(true);
+    setTimeout(() => setCopiedWa(false), 1800);
+  }
+
   let flatInputIndex = 0;
 
   return (
     <PageTransition pageKey="results">
       <AnimatedPageHeader
         title="Result Entry & A4 PDF Report"
-        subtitle="Enter diagnostic parameter values with automatic HIGH / LOW flagging and instant A4 report export."
+        subtitle="Clinical parameter entry on a solid crisp surface with automatic HIGH / LOW / ABNORMAL flagging."
         action={
           order ? (
-            <>
+            <div className="flex flex-wrap items-center gap-2">
+              <TactileButton variant="secondary" onClick={handleCopyWhatsApp}>
+                {copiedWa ? <Check className="h-4 w-4 text-[#067647]" /> : <Copy className="h-4 w-4" />}
+                <span>{copiedWa ? 'Copied' : 'Copy Summary'}</span>
+              </TactileButton>
               <TactileButton variant="secondary" disabled={saving} onClick={() => saveResults(false)}>
                 <Save className="h-4 w-4" />
-                <span>Save Results Only</span>
+                <span>Save Only</span>
               </TactileButton>
-              <TactileButton disabled={saving} onClick={() => saveResults(true)}>
+              <TactileButton variant="accent" disabled={saving} onClick={() => saveResults(true)}>
                 <FileText className="h-4 w-4" />
-                <span>Save & Generate A4 PDF</span>
+                <span>Save & Export A4 PDF</span>
               </TactileButton>
-            </>
+            </div>
           ) : null
         }
       />
 
-      <GlassPanel className="flex flex-wrap items-center justify-between gap-4">
+      <GlassPanel solid className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="text-xs font-semibold text-slate-600" htmlFor="order-picker">
+          <label className="text-xs font-semibold text-[#4A6670]" htmlFor="order-picker">
             Active Patient Order:
           </label>
           <select
@@ -137,7 +170,7 @@ export function ResultsView({
               const val = Number(e.target.value);
               if (val) onSelectOrderId(val);
             }}
-            className="h-10 min-w-72 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 focus:border-sky-600 focus:outline-none"
+            className="h-10 min-w-72 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm font-semibold text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
           >
             <option value="">-- Select a patient order --</option>
             {recentOrders.map((o) => (
@@ -149,13 +182,13 @@ export function ResultsView({
         </div>
 
         {order ? (
-          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-4 text-xs text-[#4A6670]">
             <span>
-              <strong className="text-slate-900">Patient:</strong> {order.patient_name} ({order.age_text} / {order.gender})
+              <strong className="text-[#0B3B45]">Patient:</strong> {order.patient_name} ({order.age_text} / {order.gender})
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              <strong className="text-slate-900">Ref:</strong> {order.ref_by || 'Self'}
+              <strong className="text-[#0B3B45]">Ref:</strong> {order.ref_by || 'Self'}
             </span>
             <span aria-hidden="true">·</span>
             <StatusIndicator status={order.status} />
@@ -167,10 +200,10 @@ export function ResultsView({
         <motion.div
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm ${
+          className={`flex items-center gap-2.5 rounded-[14px] border px-4 py-2.5 text-sm font-medium ${
             msg.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-700'
+              ? 'border-[#067647]/25 bg-[#E6F6EE] text-[#067647]'
+              : 'border-[#B42318]/25 bg-[#FEECEB] text-[#B42318]'
           }`}
         >
           {msg.type === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
@@ -179,30 +212,30 @@ export function ResultsView({
       ) : null}
 
       {!orderId ? (
-        <GlassPanel className="flex flex-col items-center justify-center py-16 text-center">
-          <ClipboardList className="h-10 w-10 text-slate-400" />
-          <h3 className="mt-3 font-display text-base font-bold text-slate-900">No Patient Order Selected</h3>
-          <p className="mt-1 max-w-md text-sm text-slate-500">
+        <GlassPanel solid className="flex flex-col items-center justify-center py-16 text-center">
+          <ClipboardList className="h-10 w-10 text-[#4A6670]" />
+          <h3 className="mt-3 font-display text-base font-bold text-[#0B3B45]">No Patient Order Selected</h3>
+          <p className="mt-1 max-w-md text-sm text-[#4A6670]">
             Select an order from the dropdown above, or open any patient record from Reports History or Patient Booking.
           </p>
         </GlassPanel>
       ) : loading ? (
-        <GlassPanel className="h-72 animate-pulse bg-white/50">
+        <GlassPanel solid className="h-72 animate-pulse">
           <div />
         </GlassPanel>
       ) : (
         <div className="space-y-5">
           {grouped.map(([testId, group]) => (
-            <GlassPanel key={testId}>
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200/75 pb-3">
-                <h3 className="font-display text-base font-bold text-[#0B2545]">{group.testName}</h3>
-                {group.testNote ? <span className="text-xs italic text-slate-500">{group.testNote}</span> : null}
+            <GlassPanel solid key={testId}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#D6E8EB] pb-3">
+                <h3 className="font-display text-base font-bold text-[#09677E]">{group.testName}</h3>
+                {group.testNote ? <span className="text-xs italic text-[#4A6670]">{group.testNote}</span> : null}
               </div>
 
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="text-xs font-semibold text-slate-500">
+                    <tr className="text-xs font-semibold text-[#4A6670]">
                       <th className="py-2 pr-4">Parameter</th>
                       <th className="py-2 pr-4">Result Value</th>
                       <th className="py-2 pr-4">Unit</th>
@@ -210,13 +243,13 @@ export function ResultsView({
                       <th className="py-2">Flag</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200/60">
+                  <tbody className="divide-y divide-[#D6E8EB]/60">
                     {group.items.map((row) => {
                       const idx = flatInputIndex++;
                       return (
-                        <tr key={row.id} className="hover:bg-white/50">
-                          <td className="py-2.5 pr-4 font-medium text-slate-900">{row.param_name}</td>
-                          <td className="py-2.5 pr-4">
+                        <tr key={row.id} className="h-11 hover:bg-[#F4FAFB]">
+                          <td className="py-2 pr-4 font-medium text-[#0B3B45]">{row.param_name}</td>
+                          <td className="py-2 pr-4">
                             <input
                               ref={(el) => {
                                 inputRefs.current[idx] = el;
@@ -230,24 +263,27 @@ export function ResultsView({
                                 }
                               }}
                               placeholder="Enter value"
-                              className="font-mono-num h-9 w-44 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
+                              className="font-mono-num h-9 w-44 rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm font-semibold text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
                             />
                           </td>
-                          <td className="py-2.5 pr-4 text-xs text-slate-600">{row.unit || '-'}</td>
-                          <td className="py-2.5 pr-4 text-xs text-slate-600">{row.normal_range || '-'}</td>
-                          <td className="py-2.5">
+                          <td className="py-2 pr-4 text-xs text-[#4A6670]">{row.unit || '-'}</td>
+                          <td className="py-2 pr-4 text-xs text-[#4A6670]">{row.normal_range || '-'}</td>
+                          <td className="py-2">
                             <select
                               value={row.flag || ''}
                               onChange={(e) => handleFlagChange(row.id, e.target.value as OrderResultRow['flag'])}
-                              className={`h-9 rounded-lg border px-2.5 text-xs font-bold focus:outline-none ${
+                              className={`h-9 rounded-[10px] border px-2.5 text-xs font-bold focus:outline-none ${
                                 row.flag === 'HIGH' || row.flag === 'ABNORMAL'
-                                  ? 'border-red-300 bg-red-50 text-red-700'
+                                  ? 'border-[#B42318]/40 bg-[#FEECEB] text-[#B42318]'
                                   : row.flag === 'LOW'
-                                    ? 'border-amber-300 bg-amber-50 text-amber-800'
-                                    : 'border-slate-200 bg-white text-slate-700'
+                                    ? 'border-[#1D4ED8]/40 bg-[#EAF0FF] text-[#1D4ED8]'
+                                    : row.flag === 'NORMAL'
+                                      ? 'border-[#067647]/40 bg-[#E6F6EE] text-[#067647]'
+                                      : 'border-[#D6E8EB] bg-white text-[#0B3B45]'
                               }`}
                             >
-                              <option value="">Normal</option>
+                              <option value="">Auto / None</option>
+                              <option value="NORMAL">NORMAL</option>
                               <option value="HIGH">HIGH</option>
                               <option value="LOW">LOW</option>
                               <option value="ABNORMAL">ABNORMAL</option>

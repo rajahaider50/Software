@@ -2,17 +2,22 @@
 
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('assets', 'assets')]
+datas = [('ui', 'ui'), ('api', 'api'), ('assets', 'assets')]
 binaries = []
-hiddenimports = []
-tmp_ret = collect_all('reportlab')
-datas += tmp_ret[0]
-binaries += tmp_ret[1]
-hiddenimports += tmp_ret[2]
+hiddenimports = ['webview', 'webview.platforms.edgechromium', 'bottle', 'clr_loader']
+
+for pkg in ('reportlab', 'webview'):
+    try:
+        tmp_ret = collect_all(pkg)
+        datas += tmp_ret[0]
+        binaries += tmp_ret[1]
+        hiddenimports += tmp_ret[2]
+    except Exception:
+        pass
 
 
 a = Analysis(
-    ['main.py'],
+    ['main_web.py'],
     pathex=[],
     binaries=binaries,
     datas=datas,

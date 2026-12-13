@@ -1,14 +1,14 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 
 export function PageTransition({ children, pageKey }: { children: React.ReactNode; pageKey: string }) {
   return (
     <motion.div
       key={pageKey}
-      initial={{ opacity: 0, y: 10 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      exit={{ opacity: 0, y: -6 }}
+      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
       className="space-y-6"
     >
       {children}
@@ -29,18 +29,18 @@ export function AnimatedPageHeader({
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <motion.h1
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-          className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]"
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          className="font-display text-2xl font-bold tracking-tight text-[#0B3B45] sm:text-[26px]"
         >
           {title}
         </motion.h1>
         <motion.p
-          initial={{ opacity: 0, y: 6 }}
+          initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-1 text-sm text-slate-600"
+          transition={{ duration: 0.28, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
+          className="mt-1 text-sm text-[#4A6670]"
         >
           {subtitle}
         </motion.p>
@@ -57,23 +57,24 @@ export function TactileButton({
   disabled,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'danger' | 'success' | 'ghost';
+  variant?: 'primary' | 'accent' | 'secondary' | 'danger' | 'success' | 'ghost';
 }) {
   const styles: Record<string, string> = {
-    primary: 'bg-[#0B2545] text-white hover:bg-[#133863] shadow-sm shadow-[#0B2545]/15',
-    secondary: 'bg-white/90 text-slate-800 border border-slate-200 hover:bg-slate-50 shadow-xs',
-    danger: 'bg-red-600 text-white hover:bg-red-700 shadow-sm shadow-red-600/15',
-    success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm shadow-emerald-600/15',
-    ghost: 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80',
+    primary: 'bg-[#09677E] text-white hover:bg-[#06333F] shadow-sm shadow-[#09677E]/15',
+    accent: 'bg-[#FD7C41] text-[#3A1605] font-bold hover:bg-[#f66f32] shadow-sm shadow-[#FD7C41]/20',
+    secondary: 'bg-white text-[#0B3B45] border border-[#D6E8EB] hover:bg-[#F4FAFB] shadow-xs',
+    danger: 'bg-white text-[#B42318] border border-[#B42318]/40 hover:bg-[#FEECEB]',
+    success: 'bg-[#067647] text-white hover:bg-[#055b37] shadow-sm',
+    ghost: 'text-[#4A6670] hover:text-[#0B3B45] hover:bg-white/70',
   };
 
   return (
     <motion.button
       whileHover={disabled ? undefined : { y: -1 }}
       whileTap={disabled ? undefined : { scale: 0.97 }}
-      transition={{ duration: 0.14 }}
+      transition={{ duration: 0.1 }}
       disabled={disabled}
-      className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${styles[variant]} ${className}`}
+      className={`inline-flex h-[42px] items-center justify-center gap-2 rounded-[14px] px-4 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#22B3BE] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${styles[variant]} ${className}`}
       {...(props as Record<string, unknown>)}
     >
       {children}
@@ -84,28 +85,81 @@ export function TactileButton({
 export function GlassPanel({
   children,
   className = '',
+  solid = false,
 }: {
   children: React.ReactNode;
   className?: string;
+  solid?: boolean;
 }) {
-  return <div className={`glass-surface rounded-2xl p-5 sm:p-6 ${className}`}>{children}</div>;
+  return (
+    <div className={`${solid ? 'solid-panel' : 'glass-surface'} rounded-[20px] p-5 sm:p-6 ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+export function AnimatedNumber({
+  value,
+  prefix = '',
+  suffix = '',
+}: {
+  value: number;
+  prefix?: string;
+  suffix?: string;
+}) {
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setDisplay(value);
+      return;
+    }
+    const start = performance.now();
+    const duration = 900;
+    let raf = 0;
+    function step(now: number) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(Math.round(value * eased));
+      if (t < 1) raf = window.requestAnimationFrame(step);
+    }
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [value]);
+
+  return (
+    <>
+      {prefix}
+      {display.toLocaleString()}
+      {suffix}
+    </>
+  );
 }
 
 export function StatusIndicator({
   status,
 }: {
-  status: 'Completed' | 'Pending' | 'Active' | 'Disabled' | 'Expired' | 'HIGH' | 'LOW' | 'ABNORMAL' | string;
+  status: 'Completed' | 'Pending' | 'Active' | 'Disabled' | 'Expired' | 'HIGH' | 'LOW' | 'ABNORMAL' | 'NORMAL' | string;
 }) {
-  const map: Record<string, { color: string; label: string }> = {
-    Completed: { color: 'text-emerald-700', label: 'Completed' },
-    Active: { color: 'text-emerald-700', label: 'Active' },
-    Pending: { color: 'text-amber-700', label: 'Pending' },
-    Disabled: { color: 'text-slate-500', label: 'Disabled' },
-    Expired: { color: 'text-red-700', label: 'Expired' },
-    HIGH: { color: 'text-red-700', label: 'HIGH' },
-    LOW: { color: 'text-amber-700', label: 'LOW' },
-    ABNORMAL: { color: 'text-red-700', label: 'ABNORMAL' },
+  const map: Record<string, { style: string; label: string }> = {
+    Completed: { style: 'bg-[#E6F6EE] text-[#067647]', label: 'Completed' },
+    Active: { style: 'bg-[#E6F6EE] text-[#067647]', label: 'Active' },
+    NORMAL: { style: 'bg-[#E6F6EE] text-[#067647]', label: 'Normal' },
+    Pending: { style: 'bg-[#FFF4DB] text-[#8A5300]', label: 'Pending' },
+    Disabled: { style: 'bg-[#F4FAFB] text-[#4A6670] border border-[#D6E8EB]', label: 'Disabled' },
+    Expired: { style: 'bg-[#FEECEB] text-[#B42318]', label: 'Expired' },
+    HIGH: { style: 'bg-[#FEECEB] text-[#B42318]', label: 'HIGH' },
+    LOW: { style: 'bg-[#EAF0FF] text-[#1D4ED8]', label: 'LOW' },
+    ABNORMAL: { style: 'bg-[#FEECEB] text-[#B42318]', label: 'ABNORMAL' },
   };
-  const cfg = map[status] || { color: 'text-slate-700', label: status || 'Normal' };
-  return <span className={`text-xs font-semibold tracking-wide ${cfg.color}`}>{cfg.label}</span>;
+  const cfg = map[status] || { style: 'bg-[#E6F6EE] text-[#067647]', label: status || 'Normal' };
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold tracking-wide ${cfg.style}`}>
+      {cfg.label}
+    </span>
+  );
 }
