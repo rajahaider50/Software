@@ -12,6 +12,7 @@ import {
   TrendingUp,
   ArrowUpRight,
   AlertTriangle,
+  CalendarDays,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import type { DashboardData } from '../types/lab';
@@ -35,6 +36,7 @@ export function DashboardView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -83,9 +85,17 @@ export function DashboardView({
     );
   }
 
-  const { kpis, revenueTrend, categoryBreakdown, topDoctors, topTests, recentOrders, activities } = data;
+  const { kpis, revenueTrend, categoryBreakdown, topDoctors, topTests, recentOrders, activities, datesWithOrders } = data;
   const maxTrendVal = Math.max(1000, ...revenueTrend.map((d) => Math.max(d.net, d.collected, d.movingAvg || 0)));
   const maxCatCount = Math.max(1, ...categoryBreakdown.map((c) => c.test_count));
+  const now = new Date();
+  const calYear = now.getFullYear();
+  const calMonth = now.getMonth();
+  const calMonthLabel = now.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const firstWeekday = new Date(calYear, calMonth, 1).getDay();
+  const totalOrdersCount = Math.max(1, kpis.completedOrders + kpis.pendingOrders);
+  const completedArc = (kpis.completedOrders / totalOrdersCount) * 251.2;
 
   const kpiCards = [
     {
@@ -337,35 +347,116 @@ export function DashboardView({
             </div>
           </div>
 
-          <div className="mt-6 space-y-3 border-t border-[#D6E8EB] pt-5">
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-2 text-[#4A6670]">
-                <CheckCircle2 className="h-4 w-4 text-[#067647]" />
-                Report Delivery Rate
-              </span>
-              <span className="font-mono-num font-semibold text-[#0B3B45]">{kpis.deliveredPct}%</span>
+          <div className="mt-5 grid grid-cols-2 items-center gap-4 border-t border-[#D6E8EB] pt-4">
+            <div className="flex items-center justify-center">
+              <svg viewBox="0 0 100 100" className="h-24 w-24">
+                <circle cx="50" cy="50" r="40" fill="none" stroke="#FFF4DB" strokeWidth="12" />
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="40"
+                  fill="none"
+                  stroke="#067647"
+                  strokeWidth="12"
+                  strokeDasharray={`${completedArc.toFixed(1)} 251.2`}
+                  strokeLinecap="round"
+                  transform="rotate(-90 50 50)"
+                />
+                <text x="50" y="53" textAnchor="middle" fontSize="16" fontWeight="700" fill="#0B3B45" className="font-mono-num">
+                  {kpis.deliveredPct}%
+                </text>
+              </svg>
             </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-2 text-[#4A6670]">
-                <Clock3 className="h-4 w-4 text-[#8A5300]" />
-                Pending Result Entry
-              </span>
-              <span className="font-mono-num font-semibold text-[#0B3B45]">{kpis.pendingOrders}</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-2 text-[#4A6670]">
-                <FileSpreadsheet className="h-4 w-4 text-[#09677E]" />
-                Unique Patients
-              </span>
-              <span className="font-mono-num font-semibold text-[#0B3B45]">{kpis.uniquePatients}</span>
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[#4A6670]">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#067647]" />
+                  Completed
+                </span>
+                <span className="font-mono-num font-bold text-[#0B3B45]">{kpis.completedOrders}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[#4A6670]">
+                  <Clock3 className="h-3.5 w-3.5 text-[#8A5300]" />
+                  Pending
+                </span>
+                <span className="font-mono-num font-bold text-[#0B3B45]">{kpis.pendingOrders}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[#4A6670]">
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-[#09677E]" />
+                  Patients
+                </span>
+                <span className="font-mono-num font-bold text-[#0B3B45]">{kpis.uniquePatients}</span>
+              </div>
             </div>
           </div>
         </GlassPanel>
       </div>
 
-      {/* Category Distribution + Top Doctors/Tests + Activity Feed */}
+      {/* Diagnostic Calendar + Category Distribution + Top Doctors + Live Feed */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <GlassPanel solid className="lg:col-span-4">
+        <GlassPanel solid className="lg:col-span-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#0B3B45]">Diagnostic Calendar</h2>
+              <p className="mt-0.5 text-xs text-[#4A6670]">{calMonthLabel}</p>
+            </div>
+            <CalendarDays className="h-4 w-4 text-[#09677E]" />
+          </div>
+          <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#4A6670]">
+            {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((wd) => (
+              <span key={wd}>{wd}</span>
+            ))}
+          </div>
+          <div className="mt-1.5 grid grid-cols-7 gap-1 text-center text-xs">
+            {Array.from({ length: firstWeekday }).map((_, i) => (
+              <span key={`empty-${i}`} />
+            ))}
+            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+              const dmyKey = `${String(day).padStart(2, '0')}-${String(calMonth + 1).padStart(2, '0')}-${calYear}`;
+              const ymdKey = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+              const count = (datesWithOrders?.[dmyKey] || 0) + (datesWithOrders?.[ymdKey] || 0);
+              const isToday = day === now.getDate();
+              const isSel = selectedDay === dmyKey;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => setSelectedDay(dmyKey)}
+                  className={`font-mono-num flex h-7 cursor-pointer items-center justify-center rounded-lg text-[11px] font-semibold transition-colors ${
+                    isSel
+                      ? 'bg-[#FD7C41] text-[#3A1605]'
+                      : count > 0
+                        ? 'bg-[#09677E] text-white'
+                        : isToday
+                          ? 'border border-[#09677E] bg-[#E3F6F8] text-[#09677E]'
+                          : 'text-[#0B3B45] hover:bg-[#F4FAFB]'
+                  }`}
+                  title={count > 0 ? `${dmyKey}: ${count} orders` : dmyKey}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 rounded-xl bg-[#F4FAFB] px-3 py-2 text-[11px] text-[#4A6670]">
+            {selectedDay ? (
+              <span>
+                <strong className="font-mono-num text-[#0B3B45]">{selectedDay}:</strong>{' '}
+                {(datesWithOrders?.[selectedDay] || 0) +
+                  (datesWithOrders?.[
+                    `${selectedDay.slice(6, 10)}-${selectedDay.slice(3, 5)}-${selectedDay.slice(0, 2)}`
+                  ] || 0)}{' '}
+                recorded orders
+              </span>
+            ) : (
+              'Teal dates indicate active reporting days. Click any date to inspect.'
+            )}
+          </div>
+        </GlassPanel>
+
+        <GlassPanel solid className="lg:col-span-3">
           <h2 className="font-display text-base font-bold text-[#0B3B45]">Test Volume by Department</h2>
           <p className="mt-0.5 text-xs text-[#4A6670]">Diagnostic workload distribution</p>
           <div className="mt-5 space-y-3.5">
@@ -395,7 +486,7 @@ export function DashboardView({
           </div>
         </GlassPanel>
 
-        <GlassPanel solid className="lg:col-span-4">
+        <GlassPanel solid className="lg:col-span-3">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-display text-base font-bold text-[#0B3B45]">Top Doctors & Tests</h2>
@@ -430,7 +521,7 @@ export function DashboardView({
           </div>
         </GlassPanel>
 
-        <GlassPanel solid className="lg:col-span-4">
+        <GlassPanel solid className="lg:col-span-3">
           <h2 className="font-display text-base font-bold text-[#0B3B45]">Live Laboratory Activity</h2>
           <p className="mt-0.5 text-xs text-[#4A6670]">Audit log of recent clinical & billing events</p>
           <div className="mt-4 space-y-2.5">

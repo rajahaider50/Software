@@ -430,6 +430,7 @@ window.HC_SCREENS_CORE = (() => {
     const doctors = (docRes.doctors || []);
     const catalog = (tstRes.tests || []);
     const selectedIds = new Set();
+    const customFees = new Map();
     let catFilter = "All";
     let searchQ = "";
     let genderVal = prefill.gender || "Male";
@@ -469,7 +470,7 @@ window.HC_SCREENS_CORE = (() => {
     });
 
     const specRow = h("div", { class: "pill-row" });
-    ["Blood", "Urine", "Stool", "Serum", "Swab"].forEach((s) => {
+    ["Blood", "Urine", "Stool", "Semen", "Sputum", "Pus", "Swab"].forEach((s) => {
       const btn = h("button", {
         type: "button", class: `filter-pill ${specimenVal === s ? "is-active" : ""}`, text: s,
         onclick: () => {
@@ -483,8 +484,8 @@ window.HC_SCREENS_CORE = (() => {
     const discIn = h("input", { class: "input mono", type: "number", min: "0", value: "0" });
     const paidIn = h("input", { class: "input mono", type: "number", min: "0", value: "0" });
     let paidManuallyEdited = false;
-    paidIn.addEventListener("input", () => { paidManuallyEdited = true; updateTotals(); });
-    discIn.addEventListener("input", () => updateTotals());
+    paidIn.addEventListener("input", () => { paidManuallyEdited = true; updateTotals(false); });
+    discIn.addEventListener("input", () => updateTotals(false));
 
     const grossLbl = h("strong", { class: "mono", text: "Rs. 0" });
     const netLbl = h("strong", { class: "mono", style: "font-size:18px;color:var(--hc-primary);", text: "Rs. 0" });
@@ -492,9 +493,17 @@ window.HC_SCREENS_CORE = (() => {
     const selListEl = h("div", { style: "display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;" });
     const selCountHdr = h("h3", { style: "margin:0;font-size:15px;font-weight:700;", text: "Selected Tests (0)" });
 
-    function updateTotals() {
-      const picked = catalog.filter((t) => selectedIds.has(t.id));
-      const gross = picked.reduce((s, t) => s + Number(t.fee || 0), 0);
+    function getPickedTests() {
+      return catalog.filter((t) => selectedIds.has(t.id)).map((t) => ({
+        id: t.id,
+        test_name: t.test_name,
+        fee: Math.max(0, customFees.has(t.id) ? Number(customFees.get(t.id) || 0) : Number(t.fee || 0)),
+      }));
+    }
+
+    function updateTotals(rebuildList = true) {
+      const picked = getPickedTests();
+      const gross = picked.reduce((s, t) => s + t.fee, 0);
       const disc = Math.max(0, Math.min(gross, Number(discIn.value || 0)));
       const net = Math.max(0, gross - disc);
       if (!paidManuallyEdited) paidIn.value = String(Math.round(net));
@@ -506,17 +515,27 @@ window.HC_SCREENS_CORE = (() => {
       dueLbl.style.color = due > 0 ? "var(--hc-high)" : "var(--hc-success)";
       selCountHdr.textContent = `Selected Tests (${picked.length})`;
 
+      if (!rebuildList) return;
       selListEl.innerHTML = "";
       if (picked.length === 0) {
         selListEl.appendChild(h("div", { style: "color:var(--hc-ink-soft);font-size:13px;padding:12px 0;", text: "Click tests from the catalog on the right to add them." }));
       } else {
         picked.forEach((t) => {
-          selListEl.appendChild(h("div", { style: "display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:1px solid var(--hc-border);border-radius:10px;background:var(--hc-canvas);" }, [
-            h("div", {}, [
-              h("div", { style: "font-size:13px;font-weight:600;", text: t.test_name }),
-              h("div", { class: "mono", style: "font-size:12px;color:var(--hc-ink-soft);", text: fmtRs(t.fee) }),
-            ]),
-            h("button", { type: "button", class: "btn btn-quiet btn-sm", text: "Remove", onclick: () => { selectedIds.delete(t.id); renderCatalogList(); updateTotals(); } }),
+          const feeEdit = h("input", {
+            class: "input mono",
+            type: "number",
+            min: "0",
+            value: String(Math.round(t.fee)),
+            style: "width:96px;height:30px;text-align:right;font-weight:700;",
+          });
+          feeEdit.addEventListener("input", () => {
+            customFees.set(t.id, Math.max(0, Number(feeEdit.value || 0)));
+            updateTotals(false);
+          });
+          selListEl.appendChild(h("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--hc-border);border-radius:10px;background:var(--hc-canvas);" }, [
+            h("div", { style: "font-size:13px;font-weight:600;flex:1;", text: t.test_name }),
+            feeEdit,
+            h("button", { type: "button", class: "btn btn-quiet btn-sm", text: "Remove", onclick: () => { selectedIds.delete(t.id); customFees.delete(t.id); renderCatalogList(); updateTotals(true); } }),
           ]));
         });
       }
@@ -549,9 +568,10 @@ window.HC_SCREENS_CORE = (() => {
         catalogContainer.appendChild(h("div", {
           style: `display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid ${picked ? "var(--hc-primary)" : "var(--hc-border)"};background:${picked ? "var(--hc-aqua-soft)" : "var(--hc-surface)"};cursor:pointer;`,
           onclick: () => {
-            if (picked) selectedIds.delete(t.id); else selectedIds.add(t.id);
+            if (picked) { selectedIds.delete(t.id); customFees.delete(t.id); }
+            else { selectedIds.add(t.id); customFees.set(t.id, Number(t.fee || 0)); }
             renderCatalogList();
-            updateTotals();
+            updateTotals(true);
           },
         }, [
           h("div", {}, [
@@ -613,12 +633,14 @@ window.HC_SCREENS_CORE = (() => {
           onclick: async () => {
             if (!nameIn.value.trim()) { nameIn.classList.add("is-invalid"); motion().toast("Enter patient name.", "error"); return; }
             if (selectedIds.size === 0) { motion().toast("Select at least 1 test.", "error"); return; }
+            const pickedPayload = getPickedTests();
             const res = await bridge().call("create_order", {
               lab_no: labNoIn.value.trim(), patient_name: nameIn.value.trim(), age_text: ageIn.value.trim(),
               gender: genderVal, phone: phoneIn.value.trim(), ref_by: docSelect.value, specimen: specimenVal,
               collection_date: colDateIn.value.trim(), reporting_date: repDateIn.value.trim(),
               discount: Number(discIn.value || 0), paid_amount: Number(paidIn.value || 0),
-              test_ids: Array.from(selectedIds),
+              test_ids: pickedPayload.map((x) => x.id),
+              tests: pickedPayload.map((x) => ({ id: x.id, fee: x.fee })),
             });
             if (!res.ok) { motion().toast(res.error || "Failed to save booking.", "error"); return; }
             motion().toast(`Booking saved (${res.data.lab_no})`);
@@ -629,12 +651,14 @@ window.HC_SCREENS_CORE = (() => {
           type: "button", class: "btn btn-primary", text: "Save & 80mm Receipt",
           onclick: async () => {
             if (!nameIn.value.trim() || selectedIds.size === 0) { motion().toast("Patient name and tests required.", "error"); return; }
+            const pickedPayload = getPickedTests();
             const res = await bridge().call("create_order", {
               lab_no: labNoIn.value.trim(), patient_name: nameIn.value.trim(), age_text: ageIn.value.trim(),
               gender: genderVal, phone: phoneIn.value.trim(), ref_by: docSelect.value, specimen: specimenVal,
               collection_date: colDateIn.value.trim(), reporting_date: repDateIn.value.trim(),
               discount: Number(discIn.value || 0), paid_amount: Number(paidIn.value || 0),
-              test_ids: Array.from(selectedIds),
+              test_ids: pickedPayload.map((x) => x.id),
+              tests: pickedPayload.map((x) => ({ id: x.id, fee: x.fee })),
             });
             if (!res.ok) { motion().toast(res.error || "Failed.", "error"); return; }
             await bridge().call("generate_receipt_pdf", res.data.id);
@@ -755,6 +779,16 @@ window.HC_SCREENS_CORE = (() => {
 
       const inputEls = [];
       const rowState = results.map((r) => ({ ...r }));
+      const statsBar = h("div", { style: "display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-radius:10px;background:var(--hc-canvas);font-size:12px;" });
+      const updateEntryStats = () => {
+        const filled = rowState.filter((x) => String(x.result_value || "").trim() !== "").length;
+        const flagged = rowState.filter((x) => ["HIGH", "LOW", "ABNORMAL"].includes(String(x.flag || "").toUpperCase())).length;
+        statsBar.innerHTML = "";
+        statsBar.appendChild(h("span", { class: "mono", style: "font-weight:600;", text: `Entry Progress: ${filled} / ${rowState.length} parameters filled` }));
+        statsBar.appendChild(h("span", { class: `badge ${flagged > 0 ? "badge-high" : "badge-success"}`, text: flagged > 0 ? `${flagged} Abnormal Flagged` : "0 Flags" }));
+      };
+      updateEntryStats();
+      rightPane.appendChild(statsBar);
 
       const tblWrap = h("div", { class: "table-wrap" });
       const tbody = h("tbody", {});
@@ -771,6 +805,7 @@ window.HC_SCREENS_CORE = (() => {
           r.flag = bridge().autoFlag(r.result_value, r.min_val, r.max_val);
           flagCell.innerHTML = "";
           flagCell.appendChild(flagBadge(r.flag));
+          updateEntryStats();
         });
         valInput.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {

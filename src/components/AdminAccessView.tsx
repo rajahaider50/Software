@@ -431,12 +431,12 @@ export function AdminAccessView() {
             <div className="flex items-center gap-2">
               <FileCode2 className="h-5 w-5 text-[#09677E]" />
               <div>
-                <h2 className="font-display text-base font-bold text-[#0B3B45]">Windows Desktop Suite Source</h2>
-                <p className="text-xs text-[#4A6670]">pywebview + Edge WebView2 + scrypt + Inno Setup</p>
+                <h2 className="font-display text-base font-bold text-[#0B3B45]">Master Setup v8.0 Desktop Bundle</h2>
+                <p className="text-xs text-[#4A6670]">Unified Windows PC Installer (WebView2 + scrypt + Inno Setup)</p>
               </div>
             </div>
             <TactileButton
-              onClick={() => downloadProtectedFile('/api/desktop/download-zip', 'HomigoCare_LabSuite_Desktop_Bundle.zip')}
+              onClick={() => downloadProtectedFile('/api/desktop/download-zip', 'HomigoCare_LabSuite_v8_MasterSetup_Bundle.zip')}
               className="h-9 px-3 text-xs"
             >
               <Download className="h-3.5 w-3.5" />

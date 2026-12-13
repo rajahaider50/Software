@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -6,7 +7,32 @@ from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from database import get_conn
+from database import get_conn, APP_DIR
+
+
+def _resource_path(*parts):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, *parts)
+
+
+def _resolve_logo_path(raw_logo_path):
+    raw = str(raw_logo_path or "").strip()
+    if raw:
+        clean = raw.split("?", 1)[0]
+        if os.path.exists(clean):
+            return clean
+        if clean.startswith("/uploads/"):
+            rel = os.path.join(APP_DIR, "public", clean.lstrip("/"))
+            if os.path.exists(rel):
+                return rel
+    for cand in (
+        _resource_path("ui", "assets", "brand", "logo_full.png"),
+        _resource_path("assets", "icons", "lab_emblem.png"),
+        os.path.join(APP_DIR, "ui", "assets", "brand", "logo_full.png"),
+    ):
+        if os.path.exists(cand):
+            return cand
+    return ""
 
 
 def _esc(value):
@@ -49,8 +75,8 @@ def generate_lab_report_pdf(order_id, output_path):
 
     if settings.get("show_header", 1) == 1:
         logo_cell = ""
-        logo_path = settings.get("logo_path") or ""
-        if logo_path and os.path.exists(logo_path):
+        logo_path = _resolve_logo_path(settings.get("logo_path"))
+        if logo_path:
             try:
                 logo_cell = Image(logo_path, width=23 * mm, height=23 * mm)
             except Exception:
@@ -204,6 +230,21 @@ def generate_lab_report_pdf(order_id, output_path):
             ])
         )
         story.append(sig_table)
+
+    verify_style = ParagraphStyle(
+        "VerifyFoot",
+        fontName="Helvetica",
+        fontSize=7.5,
+        textColor=colors.HexColor("#64748B"),
+        alignment=TA_CENTER,
+        spaceBefore=10,
+    )
+    story.append(
+        Paragraph(
+            f"Verified Clinical Report &bull; Lab ID: {_esc(order['lab_no'])} &bull; Status: {_esc(order.get('status') or 'Completed')} &bull; Homigo Care Diagnostic Lab Suite v8.0",
+            verify_style,
+        )
+    )
 
     doc.build(story)
     return output_path

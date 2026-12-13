@@ -236,11 +236,36 @@ window.HC_SCREENS_ADMIN = (() => {
         h("div", { class: "field-group" }, [h("label", { class: "field-label", text: "Status" }), stIn]),
       ]));
       if (d.id) {
-        rightCard.appendChild(h("div", { style: "padding:10px 12px;border-radius:12px;background:var(--hc-canvas);display:flex;justify-content:space-between;font-size:13px;" }, [
-          h("span", { text: `Referrals: ${d.referral_count || 0}` }),
-          h("span", { class: "mono", text: `Billed: ${fmtRs(d.total_billed)}` }),
-          h("span", { class: "mono", text: `Comm: ${fmtRs(d.commission_earned)}` }),
+        rightCard.appendChild(h("div", { style: "padding:14px;border-radius:14px;background:linear-gradient(135deg,#06333F,#09677E);color:#fff;display:flex;justify-content:space-between;align-items:center;gap:12px;" }, [
+          h("div", {}, [
+            h("div", { style: "font-size:11px;opacity:0.8;text-transform:uppercase;letter-spacing:0.06em;", text: "Earned Commission" }),
+            h("div", { class: "mono", style: "font-size:22px;font-weight:700;", text: fmtRs(d.commission_earned || 0) }),
+          ]),
+          h("div", { style: "text-align:right;font-size:12px;" }, [
+            h("div", { class: "mono", style: "font-weight:700;", text: `${d.referral_count || 0} Referrals` }),
+            h("div", { class: "mono", style: "opacity:0.85;", text: `Billed: ${fmtRs(d.total_billed || 0)}` }),
+          ]),
         ]));
+        if (Array.isArray(d.orders) && d.orders.length > 0) {
+          const rWrap = h("div", { class: "table-wrap", style: "max-height:190px;overflow-y:auto;" });
+          rWrap.appendChild(h("table", { class: "data-table" }, [
+            h("thead", {}, [h("tr", {}, [h("th", { text: "Lab ID" }), h("th", { text: "Patient" }), h("th", { text: "Date" }), h("th", { text: "Net Fee" }), h("th", { text: "Status" })])]),
+            h("tbody", {}, d.orders.map((ord) => {
+              const net = Math.max(0, Number(ord.total_fee || 0) - Number(ord.discount || 0));
+              return h("tr", { style: "cursor:pointer;", onclick: () => app.openOrderResults(ord.id) }, [
+                h("td", { class: "mono", style: "font-weight:600;", text: ord.lab_no }),
+                h("td", { text: ord.patient_name }),
+                h("td", { class: "mono", style: "font-size:12px;", text: ord.reporting_date || "-" }),
+                h("td", { class: "mono", text: fmtRs(net) }),
+                h("td", {}, [h("span", { class: `badge ${ord.status === "Completed" ? "badge-success" : "badge-warning"}`, text: ord.status })]),
+              ]);
+            })),
+          ]));
+          rightCard.appendChild(h("div", { style: "margin-top:4px;" }, [
+            h("div", { style: "font-size:12px;font-weight:700;color:var(--hc-ink-soft);margin-bottom:6px;", text: `Referral Order History (${d.orders.length})` }),
+            rWrap,
+          ]));
+        }
       }
       rightCard.appendChild(h("div", { style: "display:flex;justify-content:flex-end;gap:10px;" }, [
         (d.id && isAdmin && d.name !== "Self") ? h("button", {
@@ -316,10 +341,53 @@ window.HC_SCREENS_ADMIN = (() => {
       return { sn, st };
     });
 
+    const tblCounts = diag.tables || {};
+    const countGrid = h("div", { style: "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px;" }, [
+      ["Orders", tblCounts.orders ?? "-"],
+      ["Results", tblCounts.order_results ?? "-"],
+      ["Catalog", tblCounts.tests_catalog ?? "-"],
+      ["Doctors", tblCounts.doctors ?? "-"],
+      ["Users", tblCounts.users ?? "-"],
+      ["Keys", tblCounts.license_keys ?? "-"],
+      ["Params", tblCounts.test_parameters ?? "-"],
+      ["Logs", tblCounts.activity_log ?? "-"],
+    ].map(([lbl, val]) => h("div", { style: "padding:6px 8px;border-radius:8px;background:#fff;border:1px solid var(--hc-border);text-align:center;" }, [
+      h("div", { style: "font-size:10px;color:var(--hc-ink-soft);", text: lbl }),
+      h("div", { class: "mono", style: "font-size:13px;font-weight:700;", text: String(val) }),
+    ])));
+
     const diagBox = h("div", { style: "font-size:13px;padding:12px;border-radius:12px;background:var(--hc-canvas);" }, [
-      h("div", { class: "mono", text: `DB Path: ${diag.db_path || "-"}` }),
+      h("div", { class: "mono", style: "word-break:break-all;", text: `DB Path: ${diag.db_path || "-"}` }),
       h("div", { style: "margin-top:4px;", text: `Integrity: ${diag.integrity || "ok"} · Size: ${diag.db_size_kb || 0} KB · Backups: ${diag.backups_count || 0}` }),
+      countGrid,
     ]);
+
+    // Live A4 Letterhead Preview (SCR-10)
+    const previewCard = h("div", { class: "solid-card", style: "display:flex;flex-direction:column;gap:8px;" });
+    const renderPreviewHeader = () => {
+      previewCard.innerHTML = "";
+      previewCard.appendChild(h("div", { style: "display:flex;justify-content:space-between;align-items:center;" }, [
+        h("h3", { style: "margin:0;font-size:15px;font-weight:700;", text: "Live A4 Letterhead Preview" }),
+        h("span", { class: "badge badge-neutral", text: headerChk.checked ? "Digital Banner ON" : "Pre-printed Pad" }),
+      ]));
+      const sheet = h("div", { style: "background:#fff;border:1px solid var(--hc-border);border-radius:12px;padding:14px;text-align:center;" });
+      if (headerChk.checked) {
+        sheet.appendChild(h("div", { style: "display:flex;align-items:center;justify-content:center;gap:10px;" }, [
+          h("img", { src: "assets/brand/logo_full.png", alt: "Logo", style: "width:38px;height:38px;object-fit:contain;" }),
+          h("div", { style: "text-align:left;" }, [
+            h("div", { style: "font-weight:700;color:var(--hc-primary);font-size:15px;", text: nameIn.value || "HOMIGO CARE DIAGNOSTIC LABORATORY" }),
+            h("div", { style: "font-size:11px;color:var(--hc-ink-soft);", text: tagIn.value || "Because Care Begins at Home" }),
+          ]),
+        ]));
+        sheet.appendChild(h("div", { style: "font-size:11px;color:var(--hc-ink-soft);margin-top:6px;border-top:2px solid var(--hc-primary);padding-top:6px;", text: `${addrIn.value || "-"} · ${phoneIn.value || "-"}` }));
+      } else {
+        sheet.appendChild(h("div", { style: "padding:14px;font-size:12px;color:var(--hc-ink-soft);border:1px dashed var(--hc-border);border-radius:8px;", text: `Blank Top Space (${marginIn.value || 12}mm) reserved for Pre-Printed Lab Pad` }));
+      }
+      previewCard.appendChild(sheet);
+    };
+    [nameIn, tagIn, addrIn, phoneIn, marginIn].forEach((el) => el.addEventListener("input", renderPreviewHeader));
+    headerChk.addEventListener("change", renderPreviewHeader);
+    renderPreviewHeader();
 
     const grid = h("div", { class: "page-stagger grid-2", style: "align-items:start;" }, [
       h("div", { class: "solid-card", style: "display:flex;flex-direction:column;gap:12px;" }, [
@@ -367,6 +435,7 @@ window.HC_SCREENS_ADMIN = (() => {
       ]),
 
       h("div", { style: "display:flex;flex-direction:column;gap:16px;" }, [
+        previewCard,
         h("div", { class: "solid-card", style: "display:flex;flex-direction:column;gap:12px;" }, [
           h("h3", { style: "margin:0;font-size:16px;font-weight:700;", text: "Performance & Visual Effects" }),
           h("div", { class: "field-group" }, [h("label", { class: "field-label", text: "Cursor Glow & Aurora Mode" }), vfxSel]),
@@ -390,8 +459,8 @@ window.HC_SCREENS_ADMIN = (() => {
         ]),
         h("div", { class: "solid-card", style: "display:flex;justify-content:space-between;align-items:center;" }, [
           h("div", {}, [
-            h("h3", { style: "margin:0;font-size:16px;font-weight:700;", text: "Software License Activation" }),
-            h("div", { style: "font-size:13px;color:var(--hc-ink-soft);", text: "Enter a time-limited key from Homigo Care Key Manager." }),
+            h("h3", { style: "margin:0;font-size:16px;font-weight:700;", text: "Master Setup v8.0 & License" }),
+            h("div", { style: "font-size:13px;color:var(--hc-ink-soft);", text: "Unified Standalone Desktop Suite · Enter key from Secret Key Manager." }),
           ]),
           h("button", { type: "button", class: "btn btn-accent", text: "Activate License", onclick: () => openLicenseModal() }),
         ]),
@@ -699,40 +768,85 @@ window.HC_SCREENS_ADMIN = (() => {
 
   // ── SCR-20: A4 Report & 80mm Receipt Print Preview ───────────
   function openPrintPreviewModal(order, results) {
+    let previewMode = "a4";
     const backdrop = h("div", { class: "modal-backdrop", onclick: (e) => { if (e.target === backdrop) backdrop.remove(); } });
-    const box = h("div", { class: "modal-box", style: "width:760px;max-height:88vh;padding:24px;display:flex;flex-direction:column;gap:14px;" });
-    const sheet = h("div", { style: "background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:24px;overflow-y:auto;" }, [
-      h("div", { style: "text-align:center;border-bottom:2px solid var(--hc-primary);padding-bottom:10px;margin-bottom:14px;" }, [
-        h("h2", { style: "margin:0;color:var(--hc-primary);font-size:18px;font-weight:700;", text: "HOMIGO CARE DIAGNOSTIC LABORATORY" }),
-        h("div", { style: "font-size:12px;color:var(--hc-ink-soft);", text: "Because Care Begins at Home" }),
-      ]),
-      h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid #1e293b;padding:10px;font-size:13px;margin-bottom:14px;" }, [
-        h("div", { text: `Lab ID: ${order.lab_no}` }),
-        h("div", { text: `Date: ${order.reporting_date || "-"}` }),
-        h("div", { text: `Patient: ${order.patient_name}` }),
-        h("div", { text: `Age/Sex: ${order.age_text || "-"} / ${order.gender || "-"}` }),
-      ]),
-      h("div", { class: "table-wrap" }, [
-        h("table", { class: "data-table" }, [
-          h("thead", {}, [h("tr", {}, [h("th", { text: "Test Parameter" }), h("th", { text: "Result" }), h("th", { text: "Unit" }), h("th", { text: "Normal Range" })])]),
-          h("tbody", {}, (results || []).map((r) => h("tr", {}, [
-            h("td", { text: r.param_name }),
-            h("td", { class: "mono", style: "font-weight:700;", text: `${r.result_value || "-"} ${r.flag && r.flag !== "NORMAL" ? `(${r.flag})` : ""}` }),
-            h("td", { text: r.unit || "" }),
-            h("td", { text: r.normal_range || "" }),
-          ]))),
-        ]),
-      ]),
-    ]);
-    box.appendChild(h("div", { style: "display:flex;justify-content:space-between;align-items:center;" }, [
-      h("h2", { style: "margin:0;font-size:17px;font-weight:700;", text: "A4 Clinical Report Preview" }),
+    const box = h("div", { class: "modal-box", style: "width:780px;max-height:90vh;padding:24px;display:flex;flex-direction:column;gap:14px;" });
+    const sheetHost = h("div", { style: "overflow-y:auto;display:flex;justify-content:center;" });
+    const net = Math.max(0, Number(order.total_fee || 0) - Number(order.discount || 0));
+    const due = Math.max(0, net - Number(order.paid_amount || 0));
+
+    function drawSheet() {
+      sheetHost.innerHTML = "";
+      if (previewMode === "a4") {
+        sheetHost.appendChild(h("div", { style: "width:100%;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:24px;" }, [
+          h("div", { style: "display:flex;align-items:center;justify-content:center;gap:12px;border-bottom:2px solid var(--hc-primary);padding-bottom:10px;margin-bottom:14px;" }, [
+            h("img", { src: "assets/brand/logo_full.png", alt: "Homigo Care", style: "width:42px;height:42px;object-fit:contain;" }),
+            h("div", { style: "text-align:center;" }, [
+              h("h2", { style: "margin:0;color:var(--hc-primary);font-size:18px;font-weight:700;", text: "HOMIGO CARE DIAGNOSTIC LABORATORY" }),
+              h("div", { style: "font-size:12px;color:var(--hc-ink-soft);", text: "Because Care Begins at Home" }),
+            ]),
+          ]),
+          h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;border:1px solid #1e293b;padding:10px;font-size:13px;margin-bottom:14px;" }, [
+            h("div", { text: `Lab ID: ${order.lab_no}` }),
+            h("div", { text: `Date: ${order.reporting_date || "-"}` }),
+            h("div", { text: `Patient: ${order.patient_name}` }),
+            h("div", { text: `Age/Sex: ${order.age_text || "-"} / ${order.gender || "-"}` }),
+            h("div", { text: `Ref By: ${order.ref_by || "Self"}` }),
+            h("div", { text: `Specimen: ${order.specimen || "Blood"}` }),
+          ]),
+          h("div", { class: "table-wrap" }, [
+            h("table", { class: "data-table" }, [
+              h("thead", {}, [h("tr", {}, [h("th", { text: "Test Parameter" }), h("th", { text: "Result" }), h("th", { text: "Unit" }), h("th", { text: "Normal Range" })])]),
+              h("tbody", {}, (results || []).map((r) => {
+                const abn = ["HIGH", "LOW", "ABNORMAL"].includes(String(r.flag || "").toUpperCase());
+                return h("tr", {}, [
+                  h("td", { text: r.param_name }),
+                  h("td", { class: "mono", style: `font-weight:700;${abn ? "text-decoration:underline;color:#B42318;" : ""}`, text: `${r.result_value || "-"} ${r.flag && r.flag !== "NORMAL" ? `(${r.flag})` : ""}` }),
+                  h("td", { text: r.unit || "" }),
+                  h("td", { text: r.normal_range || "" }),
+                ]);
+              })),
+            ]),
+          ]),
+        ]));
+      } else {
+        sheetHost.appendChild(h("div", { class: "mono", style: "width:320px;background:#fff;border:1px dashed #64748b;border-radius:8px;padding:18px;font-size:12px;" }, [
+          h("div", { style: "text-align:center;border-bottom:1px dashed #94a3b8;padding-bottom:8px;margin-bottom:8px;" }, [
+            h("img", { src: "assets/brand/logo_full.png", alt: "Logo", style: "width:32px;height:32px;object-fit:contain;margin:0 auto 4px;" }),
+            h("div", { style: "font-weight:700;font-size:13px;", text: "HOMIGO CARE LAB" }),
+            h("div", { style: "font-size:11px;color:#475569;", text: "80mm Official Cash Receipt" }),
+          ]),
+          h("div", { style: "margin-bottom:8px;" }, [
+            h("div", { text: `Lab ID: ${order.lab_no}` }),
+            h("div", { text: `Date: ${order.reporting_date || "-"}` }),
+            h("div", { text: `Patient: ${order.patient_name}` }),
+            h("div", { text: `Ref By: ${order.ref_by || "Self"}` }),
+          ]),
+          h("div", { style: "border-top:1px dashed #94a3b8;border-bottom:1px dashed #94a3b8;padding:6px 0;margin:8px 0;" }, [
+            h("div", { style: "display:flex;justify-content:space-between;", text: "" }, [h("span", { text: "Gross Total:" }), h("span", { text: fmtRs(order.total_fee) })]),
+            h("div", { style: "display:flex;justify-content:space-between;", text: "" }, [h("span", { text: "Discount:" }), h("span", { text: fmtRs(order.discount) })]),
+            h("div", { style: "display:flex;justify-content:space-between;font-weight:700;", text: "" }, [h("span", { text: "Net Payable:" }), h("span", { text: fmtRs(net) })]),
+            h("div", { style: "display:flex;justify-content:space-between;", text: "" }, [h("span", { text: "Paid:" }), h("span", { text: fmtRs(order.paid_amount) })]),
+            h("div", { style: "display:flex;justify-content:space-between;font-weight:700;", text: "" }, [h("span", { text: "Balance Due:" }), h("span", { text: fmtRs(due) })]),
+          ]),
+          h("div", { style: "text-align:center;font-size:11px;color:#475569;", text: "Thank you for choosing Homigo Care v8.0" }),
+        ]));
+      }
+    }
+
+    const a4Tab = h("button", { type: "button", class: "filter-pill is-active", text: "A4 Clinical Report", onclick: () => { previewMode = "a4"; a4Tab.classList.add("is-active"); rcTab.classList.remove("is-active"); drawSheet(); } });
+    const rcTab = h("button", { type: "button", class: "filter-pill", text: "80mm Thermal Receipt", onclick: () => { previewMode = "receipt"; rcTab.classList.add("is-active"); a4Tab.classList.remove("is-active"); drawSheet(); } });
+
+    box.appendChild(h("div", { style: "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;" }, [
+      h("div", { class: "pill-row" }, [a4Tab, rcTab]),
       h("div", { style: "display:flex;gap:8px;" }, [
         h("button", { type: "button", class: "btn btn-primary btn-sm", text: "Export A4 PDF", onclick: async () => { await bridge().call("generate_report_pdf", order.id); motion().toast("A4 PDF generated"); } }),
         h("button", { type: "button", class: "btn btn-quiet btn-sm", text: "80mm Receipt PDF", onclick: async () => { await bridge().call("generate_receipt_pdf", order.id); motion().toast("80mm Receipt generated"); } }),
         h("button", { type: "button", class: "btn btn-quiet btn-sm", text: "Close", onclick: () => backdrop.remove() }),
       ]),
     ]));
-    box.appendChild(sheet);
+    drawSheet();
+    box.appendChild(sheetHost);
     backdrop.appendChild(box);
     document.body.appendChild(backdrop);
   }

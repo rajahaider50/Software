@@ -1,0 +1,22 @@
+HOMIGO CARE — DIAGNOSTIC LAB SUITE (MASTER SETUP v8.0)
+"Because Care Begins at Home"
+======================================================================
+
+WHAT THIS INSTALLER DOES:
+1. Installs the unified standalone Windows Desktop Application
+   (PathologyLabPro.exe — Offline Clinical Suite v8.0).
+2. Optionally installs the Owner Secret Key Manager (SecretKeyGenerator.exe)
+   for issuing and managing timed client license keys.
+3. Lets you choose your installation directory, Start Menu folder,
+   Desktop icons, and Windows Add/Remove Programs uninstaller.
+4. Preserves your existing patient database (pathology_lab.db) safely
+   during upgrades — zero patient records or lab orders are overwritten.
+5. Automatically checks and installs Microsoft Edge WebView2 Runtime
+   if needed for hardware-accelerated clinical graphics and PDFs.
+
+KEY HIGHLIGHTS IN v8.0:
+- Unified Homigo Care branding across launcher, desktop shell, and A4/80mm PDFs
+- 20-screen clinical workspace: Dashboard, Booking, Result Entry, Patients &
+  Dues Ledger, Reports History, Test Catalog, Doctors CRM, Lab Master Setup,
+  and Users & Secret Keys
+- Salted scrypt credential security, role-based access control, and 1-click DB backup

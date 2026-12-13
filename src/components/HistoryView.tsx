@@ -1,17 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Search, FileText, Printer, Database, Download, ClipboardEdit, Trash2, CheckCircle2 } from 'lucide-react';
+import { Search, FileText, Printer, Database, Download, ClipboardEdit, Trash2, CheckCircle2, Wallet, Eye, FileSpreadsheet } from 'lucide-react';
 import { apiFetch, downloadProtectedFile } from '../lib/api';
 import { generateLabReportPdf, generateReceiptPdf } from '../lib/pdfGenerator';
 import type { LabOrder, LabSettings, OrderResultRow } from '../types/lab';
 import { AnimatedPageHeader, GlassPanel, PageTransition, StatusIndicator, TactileButton } from './MotionPrimitives';
+import { PrintPreviewModal } from './Modals';
 
 export function HistoryView({
   isAdmin,
   onOpenOrder,
+  onOpenCollectPayment,
+  refreshSignal = 0,
 }: {
   isAdmin: boolean;
   onOpenOrder: (orderId: number) => void;
+  onOpenCollectPayment: (order: LabOrder) => void;
+  refreshSignal?: number;
 }) {
   const [orders, setOrders] = useState<LabOrder[]>([]);
   const [settings, setSettings] = useState<LabSettings | null>(null);
@@ -19,6 +24,11 @@ export function HistoryView({
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Pending' | 'Completed'>('ALL');
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
+  const [previewData, setPreviewData] = useState<{
+    order: LabOrder;
+    results: OrderResultRow[];
+    tests: Array<{ test_name: string; fee: number }>;
+  } | null>(null);
 
   async function loadOrders() {
     setLoading(true);
@@ -36,7 +46,7 @@ export function HistoryView({
 
   useEffect(() => {
     loadOrders();
-  }, []);
+  }, [refreshSignal]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -65,13 +75,22 @@ export function HistoryView({
   async function handlePrintReport(orderId: number) {
     if (!settings) return;
     const res = await apiFetch<{ order: LabOrder; results: OrderResultRow[] }>(`/api/orders/${orderId}`);
-    generateLabReportPdf(res.order, res.results, settings);
+    await generateLabReportPdf(res.order, res.results, settings);
   }
 
   async function handlePrintReceipt(orderId: number) {
     if (!settings) return;
     const res = await apiFetch<{ order: LabOrder; tests: Array<{ test_name: string; fee: number }> }>(`/api/orders/${orderId}`);
-    generateReceiptPdf(res.order, res.tests, settings);
+    await generateReceiptPdf(res.order, res.tests, settings);
+  }
+
+  async function handlePreviewOrder(orderId: number) {
+    const res = await apiFetch<{
+      order: LabOrder;
+      results: OrderResultRow[];
+      tests: Array<{ test_name: string; fee: number }>;
+    }>(`/api/orders/${orderId}`);
+    setPreviewData(res);
   }
 
   async function handleBackup() {
@@ -91,6 +110,18 @@ export function HistoryView({
         subtitle="Search patient bookings, export A4 diagnostic reports or 80mm thermal receipts, and back up SQLite."
         action={
           <>
+            <TactileButton
+              variant="secondary"
+              onClick={() =>
+                downloadProtectedFile(
+                  `/api/orders/export-csv?q=${encodeURIComponent(query)}&status=${encodeURIComponent(statusFilter)}`,
+                  'Homigo_Care_Lab_Orders.csv'
+                )
+              }
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>Export CSV</span>
+            </TactileButton>
             <TactileButton variant="secondary" onClick={handleBackup}>
               <Database className="h-4 w-4" />
               <span>Backup DB</span>
@@ -173,6 +204,7 @@ export function HistoryView({
               <tbody className="divide-y divide-[#D6E8EB]/60">
                 {filtered.map((o) => {
                   const net = Math.max(0, Number(o.total_fee || 0) - Number(o.discount || 0));
+                  const due = Math.max(0, net - Number(o.paid_amount || 0));
                   return (
                     <tr key={o.id} className="h-11 transition-colors hover:bg-[#F4FAFB]">
                       <td className="font-mono-num py-2.5 pr-3 font-semibold text-[#09677E]">{o.lab_no}</td>
@@ -200,6 +232,15 @@ export function HistoryView({
                           </button>
                           <button
                             type="button"
+                            onClick={() => handlePreviewOrder(o.id)}
+                            title="Preview A4 & 80mm Receipt"
+                            className="cursor-pointer rounded-[10px] border border-[#D6E8EB] bg-white p-1.5 text-[#09677E] hover:bg-[#F4FAFB]"
+                            aria-label="Preview report"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handlePrintReport(o.id)}
                             title="Download A4 Lab Report PDF"
                             className="cursor-pointer rounded-[10px] bg-[#09677E] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#06333F]"
@@ -216,6 +257,16 @@ export function HistoryView({
                           >
                             <Printer className="h-3.5 w-3.5" />
                           </button>
+                          {due > 0.5 ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenCollectPayment(o)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-[10px] bg-[#FD7C41] px-2.5 py-1 text-xs font-bold text-[#3A1605] hover:bg-[#f66f32]"
+                            >
+                              <Wallet className="h-3.5 w-3.5" />
+                              <span>Collect</span>
+                            </button>
+                          ) : null}
                           {isAdmin ? (
                             <button
                               type="button"
@@ -237,6 +288,15 @@ export function HistoryView({
           )}
         </div>
       </GlassPanel>
+
+      <PrintPreviewModal
+        open={Boolean(previewData)}
+        order={previewData?.order || null}
+        results={previewData?.results || []}
+        tests={previewData?.tests || []}
+        settings={settings}
+        onClose={() => setPreviewData(null)}
+      />
     </PageTransition>
   );
 }

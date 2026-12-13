@@ -90,6 +90,6 @@ jobs:
           git add -f dist/PathologyLabPro.exe dist/SecretKeyGenerator.exe dist/PathologyLabPro_MasterSetup.exe dist/pathology_lab.db
           git diff --staged --quiet
           if ($LASTEXITCODE -ne 0) {
-            git commit -m "Build updated Homigo Care Windows EXEs and MasterSetup installer [skip ci]"
+            git commit -m "Build updated Homigo Care v8.0 Windows EXEs and MasterSetup installer [skip ci]"
             git push
           }

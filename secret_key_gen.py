@@ -69,7 +69,7 @@ class SecretKeyGeneratorApp(tk.Tk):
         self._icons = {}
 
         apply_window_icon(self, "key_icon.ico")
-        self.title("Pathology Lab Pro - Private Key Generator (Master Owner Tool)")
+        self.title("Homigo Care — Secret Key Manager v8.0 (Owner License Tool)")
         w, h = 880, 620
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()

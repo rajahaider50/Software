@@ -34,15 +34,19 @@ def get_app_dir():
             return candidate
         # Fallback to user-writable AppData if installed in a read-only folder (e.g. Program Files)
         local_base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        app_data = os.path.join(local_base, "PathologyLabPro")
+        app_data = os.path.join(local_base, "HomigoCareLabSuite")
+        legacy_app_data = os.path.join(local_base, "PathologyLabPro")
         os.makedirs(app_data, exist_ok=True)
         src_db = os.path.join(candidate, "pathology_lab.db")
+        legacy_db = os.path.join(legacy_app_data, "pathology_lab.db")
         dst_db = os.path.join(app_data, "pathology_lab.db")
-        if os.path.exists(src_db) and not os.path.exists(dst_db):
-            try:
-                shutil.copy2(src_db, dst_db)
-            except Exception:
-                pass
+        if not os.path.exists(dst_db):
+            copy_src = legacy_db if os.path.exists(legacy_db) else (src_db if os.path.exists(src_db) else None)
+            if copy_src:
+                try:
+                    shutil.copy2(copy_src, dst_db)
+                except Exception:
+                    pass
         return app_data
     return os.path.dirname(os.path.abspath(__file__))
 
@@ -600,10 +604,18 @@ def change_user_password(user_id, new_password, current_password=None, clear_for
 
 def next_lab_no():
     conn = get_conn()
-    cnt = conn.execute("SELECT COUNT(*) as cnt FROM lab_orders").fetchone()["cnt"] + 1
-    conn.close()
     yr = datetime.now().strftime("%y")
-    return f"{cnt:02d}/{yr}"
+    rows = conn.execute("SELECT id, lab_no FROM lab_orders").fetchall()
+    conn.close()
+    max_num = 0
+    for r in rows:
+        max_num = max(max_num, int(r["id"] or 0))
+        ln = str(r["lab_no"] or "")
+        if "/" in ln:
+            part = ln.split("/")[0].strip()
+            if part.isdigit():
+                max_num = max(max_num, int(part))
+    return f"{max_num + 1:02d}/{yr}"
 
 
 def backup_database(target_dir=None):
@@ -1293,6 +1305,14 @@ def get_order_detail(order_id):
 
 def save_order_full(data, actor="admin"):
     patient_name = str(data.get("patient_name") or "").strip()
+    fee_overrides = {}
+    if isinstance(data.get("tests"), list):
+        for t in data["tests"]:
+            if t.get("id") is not None and t.get("fee") is not None:
+                try:
+                    fee_overrides[int(t["id"])] = max(0.0, float(t["fee"]))
+                except (TypeError, ValueError):
+                    pass
     test_ids = data.get("test_ids") or []
     if not test_ids and isinstance(data.get("tests"), list):
         test_ids = [int(t["id"]) for t in data["tests"] if t.get("id") is not None]
@@ -1307,7 +1327,10 @@ def save_order_full(data, actor="admin"):
     for tid in test_ids:
         trow = cur.execute("SELECT * FROM test_catalog WHERE id = ?", (int(tid),)).fetchone()
         if trow:
-            selected_tests.append(dict(trow))
+            tdict = dict(trow)
+            if int(tid) in fee_overrides:
+                tdict["fee"] = fee_overrides[int(tid)]
+            selected_tests.append(tdict)
     if not selected_tests:
         conn.close()
         raise ValueError("Selected tests were not found in catalog.")

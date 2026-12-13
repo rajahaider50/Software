@@ -15,7 +15,7 @@ const DESKTOP_DIR = path.join(ROOT_DIR, 'desktop');
 fs.mkdirSync(BACKUPS_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
-const db = new Database(DB_PATH);
+let db = new Database(DB_PATH);
 db.pragma('foreign_keys = ON');
 
 function hashPw(password: string): string {
@@ -271,6 +271,67 @@ function initDatabase(): void {
     1,
     ''
   );
+
+  // Seed default doctors and starter clinical catalog when tables are empty
+  const docCount = (db.prepare('SELECT COUNT(*) AS c FROM doctors').get() as { c: number }).c;
+  if (docCount === 0) {
+    const insDoc = db.prepare(
+      `INSERT OR IGNORE INTO doctors (name, specialty, phone, qualification, clinic_name, city, email, pmdc_no, commission_pct, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const seedDocs: Array<[string, string, string, string, string, string, string, string, number, string]> = [
+      ['Self', 'Walk-in / Direct Patient', '', '', 'Self Referral', '', '', '', 0, 'Active'],
+      ['Dr, M Jahan Zaib Sb', 'General Medicine', '', 'MBBS, FCPS', 'City Medical Center', '', '', '', 10, 'Active'],
+      ['Dr, Ashfaq Khan Sb', 'Internal Medicine', '', 'MBBS, MD', 'Ashfaq Clinic', '', '', '', 10, 'Active'],
+      ['Dr, Shohab Sb', 'Family Physician', '', 'MBBS', 'Al-Shifa Clinic', '', '', '', 10, 'Active'],
+      ['Dr, Maria Asif', 'Gynecology & Obs', '', 'MBBS, FCPS', 'Maternal Care Hospital', '', '', '', 12, 'VIP'],
+      ['Dr, M Arif Sb', 'Pediatrics', '', 'MBBS, DCH', 'Children Care Clinic', '', '', '', 10, 'Active'],
+    ];
+    for (const d of seedDocs) {
+      insDoc.run(...d, nowStr);
+    }
+  }
+
+  const testCount = (db.prepare('SELECT COUNT(*) AS c FROM test_catalog').get() as { c: number }).c;
+  if (testCount === 0) {
+    const insCat = db.prepare(
+      'INSERT OR IGNORE INTO test_catalog (test_code, test_name, category, fee, layout_type, default_note) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const insParam = db.prepare(
+      'INSERT INTO test_parameters (test_id, param_name, unit, normal_range, min_val, max_val, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    const starterTests: Array<[string, string, string, number, string, string, Array<[string, string, string, number | null, number | null]>]> = [
+      ['CP_ESR', 'BLOOD CP & ESR', 'Hematology', 600, 'standard', '', [
+        ['WBC', '/cmm', '4000 - 10,000', 4000, 10000],
+        ['Hemoglobin', 'G/dl', 'M (14 - 18) F (12 - 16)', 12, 18],
+        ['Platelets', '/cmm', '1,50,000 - 4,50,000', 150000, 450000],
+        ['ESR', 'mm / 30Min', 'M (0 - 10) F (0 - 20)', 0, 20],
+      ]],
+      ['LFTS', 'LIVER FUNCTION TEST (LFTs)', 'Biochemistry', 1200, 'standard', 'NOTE: Results were performed with Quality Controls*', [
+        ['T. Bilirubin', 'Mg/dl', '0.1 - 1.0', 0.1, 1.0],
+        ['S.G.P.T (ALT)', 'U/l', 'Women: Up to 32 | Men: Up to 40', 0, 40],
+        ['Alkaline Phosphatases', 'U/l', 'Adults: 98 - 279 U/l', 98, 279],
+      ]],
+      ['GLUCOSE', 'GLUCOSE', 'Biochemistry', 250, 'standard', 'Results were performed with Quality control.', [
+        ['Glucose Fasting', 'Mg/dl', 'Adults: 70-110', 70, 110],
+        ['Glucose Random', 'Mg/dl', 'Adults: 75-160', 75, 160],
+      ]],
+      ['CRP', 'C-REACTIVE PROTEIN', 'Serology', 800, 'standard', '', [
+        ['C-Reactive Protein', 'mg/L', 'Less than 6.0 mg/L (Negative)', 0, 6.0],
+      ]],
+      ['RFTS', 'RENAL FUNCTION TEST (RFT)', 'Biochemistry', 1000, 'standard', '* Tests are performed with quality control.', [
+        ['Urea', 'mg/dl', '15 - 45', 15, 45],
+        ['Creatinine', 'mg/dl', '0.2 - 1.2', 0.2, 1.2],
+      ]],
+    ];
+    for (const [code, name, cat, fee, layout, note, params] of starterTests) {
+      const info = insCat.run(code, name, cat, fee, layout, note);
+      const tid = Number(info.lastInsertRowid);
+      if (tid > 0) {
+        params.forEach((p, idx) => insParam.run(tid, p[0], p[1], p[2], p[3], p[4], idx + 1));
+      }
+    }
+  }
 }
 
 initDatabase();
@@ -283,7 +344,7 @@ interface AuthUser {
   must_change_password?: number;
 }
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(DB_PATH).digest('hex');
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 function createToken(user: AuthUser): string {
   const payload = Buffer.from(
@@ -747,9 +808,68 @@ async function startServer() {
 
   // Orders & Booking
   app.get('/api/orders/next-lab-no', requireAuth, (_req, res) => {
-    const cnt = (db.prepare('SELECT COUNT(*) AS cnt FROM lab_orders').get() as { cnt: number }).cnt + 1;
+    const rows = db.prepare('SELECT id, lab_no FROM lab_orders').all() as Array<{ id: number; lab_no: string }>;
+    let maxNum = 0;
+    for (const r of rows) {
+      maxNum = Math.max(maxNum, Number(r.id || 0));
+      const ln = String(r.lab_no || '');
+      if (ln.includes('/')) {
+        const prefix = ln.split('/')[0].trim();
+        if (/^\d+$/.test(prefix)) {
+          maxNum = Math.max(maxNum, Number.parseInt(prefix, 10));
+        }
+      }
+    }
     const yr = String(new Date().getFullYear()).slice(-2);
-    res.json({ labNo: `${String(cnt).padStart(2, '0')}/${yr}` });
+    res.json({ labNo: `${String(maxNum + 1).padStart(2, '0')}/${yr}` });
+  });
+
+  app.get('/api/orders/export-csv', requireAuth, (req, res) => {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const status = String(req.query.status || 'ALL').trim();
+    const rows = db.prepare('SELECT * FROM lab_orders ORDER BY id DESC').all() as Array<Record<string, unknown>>;
+    const filtered = rows.filter((r) => {
+      const matchStatus = status === 'ALL' || String(r.status || '') === status;
+      const matchQ =
+        !q ||
+        String(r.patient_name || '').toLowerCase().includes(q) ||
+        String(r.lab_no || '').toLowerCase().includes(q) ||
+        String(r.ref_by || '').toLowerCase().includes(q) ||
+        String(r.phone || '').toLowerCase().includes(q);
+      return matchStatus && matchQ;
+    });
+    const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      ['Lab ID', 'Patient Name', 'Age', 'Gender', 'Phone', 'Ref By', 'Specimen', 'Reporting Date', 'Gross Fee', 'Discount', 'Net Fee', 'Paid', 'Due', 'Status'].join(','),
+    ];
+    for (const o of filtered) {
+      const gross = Number(o.total_fee || 0);
+      const disc = Number(o.discount || 0);
+      const net = Math.max(0, gross - disc);
+      const paid = Number(o.paid_amount || 0);
+      const due = Math.max(0, net - paid);
+      lines.push(
+        [
+          csvCell(o.lab_no),
+          csvCell(o.patient_name),
+          csvCell(o.age_text),
+          csvCell(o.gender),
+          csvCell(o.phone),
+          csvCell(o.ref_by),
+          csvCell(o.specimen),
+          csvCell(o.reporting_date),
+          Math.round(gross),
+          Math.round(disc),
+          Math.round(net),
+          Math.round(paid),
+          Math.round(due),
+          csvCell(o.status),
+        ].join(',')
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="Homigo_Care_Orders_${formatNow().slice(0, 10)}.csv"`);
+    res.send(`\uFEFF${lines.join('\r\n')}`);
   });
 
   app.get('/api/orders', requireAuth, (req, res) => {
@@ -809,8 +929,12 @@ async function startServer() {
     }
 
     const totalFee = selectedTests.reduce((sum: number, t: { fee?: number }) => sum + Math.max(0, Number(t.fee || 0)), 0);
-    const discount = Math.max(0, Number(body.discount || 0));
-    const paidAmount = Math.max(0, Number(body.paid_amount ?? Math.max(0, totalFee - discount)));
+    const discount = Math.max(0, Math.min(totalFee, Number(body.discount || 0)));
+    const netFee = Math.max(0, totalFee - discount);
+    const paidAmount =
+      body.paid_amount === undefined || body.paid_amount === null
+        ? netFee
+        : Math.max(0, Math.min(netFee, Number(body.paid_amount || 0)));
     const refBy = String(body.ref_by || 'Self').trim() || 'Self';
 
     const tx = db.transaction(() => {
@@ -884,10 +1008,38 @@ async function startServer() {
     const id = Number(req.params.id);
     const items = Array.isArray(req.body?.results) ? req.body.results : [];
     const status = req.body?.status === 'Pending' ? 'Pending' : 'Completed';
+    const metaStmt = db.prepare(
+      `SELECT p.min_val, p.max_val
+       FROM order_results r
+       LEFT JOIN test_parameters p ON p.test_id = r.test_id AND p.param_name = r.param_name
+       WHERE r.id = ? AND r.order_id = ?`
+    );
     const upd = db.prepare('UPDATE order_results SET result_value = ?, flag = ? WHERE id = ? AND order_id = ?');
+
+    const computeFlag = (valStr: string, minVal: number | null, maxVal: number | null, clientFlag: string): string => {
+      const s = valStr.trim();
+      if (!s) return '';
+      if (minVal !== null && minVal !== undefined && maxVal !== null && maxVal !== undefined) {
+        const n = Number(s.replace(/,/g, ''));
+        if (!Number.isNaN(n)) {
+          if (n < Number(minVal)) return 'LOW';
+          if (n > Number(maxVal)) return 'HIGH';
+          return 'NORMAL';
+        }
+      }
+      const low = s.toLowerCase();
+      if (low.includes('positive') || low.includes('reactive') || low.includes('detected')) return 'ABNORMAL';
+      if (low.includes('negative') || low.includes('non-reactive') || low.includes('absent')) return 'NORMAL';
+      return clientFlag;
+    };
+
     const tx = db.transaction(() => {
       for (const it of items) {
-        upd.run(String(it.result_value ?? '').trim(), String(it.flag ?? '').trim(), Number(it.id), id);
+        const rid = Number(it.id);
+        const val = String(it.result_value ?? '').trim();
+        const meta = metaStmt.get(rid, id) as { min_val: number | null; max_val: number | null } | undefined;
+        const flag = computeFlag(val, meta?.min_val ?? null, meta?.max_val ?? null, String(it.flag ?? '').trim());
+        upd.run(val, flag, rid, id);
       }
       db.prepare('UPDATE lab_orders SET status = ? WHERE id = ?').run(status, id);
     });
@@ -1135,6 +1287,77 @@ async function startServer() {
       commission_earned: Math.round((Number(d.total_billed || 0) * Number(d.commission_pct || 0)) / 100),
     }));
     res.json({ doctors: enriched });
+  });
+
+  app.get('/api/doctors/export-csv', requireAuth, (_req, res) => {
+    const doctors = db
+      .prepare(
+        `SELECT d.*,
+                COUNT(o.id) AS referral_count,
+                COALESCE(SUM(CASE WHEN o.id IS NOT NULL THEN MAX(0, o.total_fee - COALESCE(o.discount, 0)) ELSE 0 END), 0) AS total_billed
+         FROM doctors d
+         LEFT JOIN lab_orders o ON LOWER(TRIM(COALESCE(o.ref_by, ''))) = LOWER(TRIM(d.name))
+         GROUP BY d.id
+         ORDER BY d.name`
+      )
+      .all() as Array<Record<string, unknown>>;
+    const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      ['Doctor Name', 'Qualification', 'Specialty', 'Clinic', 'City', 'Phone', 'PMDC', 'Status', 'Commission %', 'Referrals', 'Total Billed', 'Commission Earned'].join(','),
+    ];
+    for (const d of doctors) {
+      const billed = Number(d.total_billed || 0);
+      const commPct = Number(d.commission_pct || 0);
+      const comm = Math.round((billed * commPct) / 100);
+      lines.push(
+        [
+          csvCell(d.name),
+          csvCell(d.qualification),
+          csvCell(d.specialty),
+          csvCell(d.clinic_name),
+          csvCell(d.city),
+          csvCell(d.phone),
+          csvCell(d.pmdc_no),
+          csvCell(d.status || 'Active'),
+          commPct,
+          Number(d.referral_count || 0),
+          Math.round(billed),
+          comm,
+        ].join(',')
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="Homigo_Care_Doctors_${formatNow().slice(0, 10)}.csv"`);
+    res.send(`\uFEFF${lines.join('\r\n')}`);
+  });
+
+  app.get('/api/doctors/:id', requireAuth, (req, res) => {
+    const id = Number(req.params.id);
+    const doc = db.prepare('SELECT * FROM doctors WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    if (!doc) {
+      res.status(404).json({ error: 'Doctor not found.' });
+      return;
+    }
+    const orders = db
+      .prepare(
+        `SELECT * FROM lab_orders
+         WHERE LOWER(TRIM(COALESCE(ref_by, ''))) = LOWER(TRIM(?))
+         ORDER BY id DESC LIMIT 50`
+      )
+      .all(String(doc.name || '')) as Array<Record<string, unknown>>;
+    const totalBilled = orders.reduce((s, o) => s + Math.max(0, Number(o.total_fee || 0) - Number(o.discount || 0)), 0);
+    const totalPaid = orders.reduce((s, o) => s + Number(o.paid_amount || 0), 0);
+    const commPct = Number(doc.commission_pct || 0);
+    res.json({
+      doctor: {
+        ...doc,
+        referral_count: orders.length,
+        total_billed: totalBilled,
+        total_paid: totalPaid,
+        commission_earned: Math.round((totalBilled * commPct) / 100),
+        orders,
+      },
+    });
   });
 
   app.post('/api/doctors', requireAuth, (req, res) => {
@@ -1406,13 +1629,78 @@ async function startServer() {
     res.json({ valid: true, message: `Valid Key (Expires: ${row.expires_at})`, label: row.label });
   });
 
-  // Database backup & desktop package downloads
+  // Database backup, diagnostics, restore & unified v8.0 Master Setup downloads
+  app.get('/api/diagnostics', requireAuth, (_req, res) => {
+    const integrityRow = db.prepare('PRAGMA integrity_check').get() as { integrity_check?: string } | undefined;
+    const tables = ['users', 'doctors', 'test_catalog', 'test_parameters', 'lab_orders', 'order_results', 'license_keys', 'activity_logs'];
+    const counts: Record<string, number> = {};
+    for (const tbl of tables) {
+      counts[tbl] = (db.prepare(`SELECT COUNT(*) AS c FROM ${tbl}`).get() as { c: number }).c;
+    }
+    const dbSizeKb = fs.existsSync(DB_PATH) ? Math.round((fs.statSync(DB_PATH).size / 1024) * 10) / 10 : 0;
+    const backupsCount = fs.existsSync(BACKUPS_DIR)
+      ? fs.readdirSync(BACKUPS_DIR).filter((f) => f.endsWith('.db')).length
+      : 0;
+    res.json({
+      diagnostics: {
+        db_path: DB_PATH,
+        db_size_kb: dbSizeKb,
+        integrity: integrityRow?.integrity_check || 'ok',
+        counts,
+        backups_count: backupsCount,
+      },
+    });
+  });
+
   app.post('/api/backup', requireAuth, (_req, res) => {
     const stamp = formatNow().replace(/[: ]/g, '_').replace(/-/g, '');
     const filename = `pathology_lab_backup_${stamp}.db`;
     const dest = path.join(BACKUPS_DIR, filename);
     fs.copyFileSync(DB_PATH, dest);
+    logActivity('backup', 'Database Backup Created', filename, 'system');
     res.json({ filename, size: fs.statSync(dest).size });
+  });
+
+  app.post('/api/backup/restore', requireAuth, requireAdmin, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
+    const raw = String(req.body?.base64Data || '').trim();
+    const cleaned = raw.includes('base64,') ? raw.split('base64,')[1] : raw;
+    if (!cleaned) {
+      res.status(400).json({ error: 'SQLite database backup file is required.' });
+      return;
+    }
+    const buf = Buffer.from(cleaned, 'base64');
+    if (buf.length < 100 || !buf.subarray(0, 15).toString('utf8').startsWith('SQLite format 3')) {
+      res.status(400).json({ error: 'Uploaded file is not a valid SQLite 3 database.' });
+      return;
+    }
+    const tmpPath = path.join(BACKUPS_DIR, `_restore_probe_${Date.now()}.db`);
+    try {
+      fs.writeFileSync(tmpPath, buf);
+      const probe = new Database(tmpPath, { readonly: true });
+      const tbls = new Set(
+        (probe.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map((r) => r.name)
+      );
+      probe.close();
+      if (!tbls.has('lab_orders') || !tbls.has('test_catalog')) {
+        fs.unlinkSync(tmpPath);
+        res.status(400).json({ error: 'Selected database is missing lab_orders or test_catalog tables.' });
+        return;
+      }
+      const preStamp = formatNow().replace(/[: ]/g, '_').replace(/-/g, '');
+      fs.copyFileSync(DB_PATH, path.join(BACKUPS_DIR, `pre_restore_${preStamp}.db`));
+      db.close();
+      fs.copyFileSync(tmpPath, DB_PATH);
+      fs.unlinkSync(tmpPath);
+      db = new Database(DB_PATH);
+      db.pragma('foreign_keys = ON');
+      initDatabase();
+      logActivity('backup', 'Database Restored', 'Restored from uploaded .db snapshot', user.username);
+      res.json({ ok: true });
+    } catch (err) {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      res.status(500).json({ error: (err as Error).message });
+    }
   });
 
   app.get('/api/backup/download', requireAuth, (_req, res) => {
@@ -1425,11 +1713,11 @@ async function startServer() {
       'secret_key_web.py',
       'database.py',
       'report_pdf.py',
-      'main.py',
-      'secret_key_gen.py',
       'build_exes.bat',
       'PathologyLabPro.spec',
       'SecretKeyGenerator.spec',
+      'installer/PathologyLabPro_MasterSetup.iss',
+      'installer/ReleaseNotes_v8.txt',
     ];
     const files = allowed
       .filter((f) => fs.existsSync(path.join(ROOT_DIR, f)) || fs.existsSync(path.join(DESKTOP_DIR, f)))
@@ -1437,48 +1725,47 @@ async function startServer() {
         const p = fs.existsSync(path.join(ROOT_DIR, f)) ? path.join(ROOT_DIR, f) : path.join(DESKTOP_DIR, f);
         return { name: f, size: fs.statSync(p).size };
       });
-    res.json({ files });
+    res.json({ version: '8.0.0', files });
   });
 
   app.get('/api/desktop/download', requireAuth, (req, res) => {
-    const name = path.basename(String(req.query.file || ''));
+    const rawRel = String(req.query.file || '').replace(/^\/+/, '');
     const allowed = new Set([
       'main_web.py',
       'secret_key_web.py',
       'database.py',
       'report_pdf.py',
-      'main.py',
-      'secret_key_gen.py',
-      'ui_effects.py',
       'build_exes.bat',
       'SecretKeyGenerator.spec',
       'PathologyLabPro.spec',
+      'installer/PathologyLabPro_MasterSetup.iss',
+      'installer/ReleaseNotes_v8.txt',
     ]);
-    if (!allowed.has(name)) {
+    if (!allowed.has(rawRel)) {
       res.status(400).json({ error: 'Invalid file.' });
       return;
     }
-    const rootPath = path.join(ROOT_DIR, name);
-    const deskPath = path.join(DESKTOP_DIR, name);
+    const rootPath = path.join(ROOT_DIR, rawRel);
+    const deskPath = path.join(DESKTOP_DIR, rawRel);
     const filePath = fs.existsSync(rootPath) ? rootPath : deskPath;
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: 'File not found.' });
       return;
     }
-    res.download(filePath, name);
+    res.download(filePath, path.basename(rawRel));
   });
 
   app.get('/api/desktop/download-zip', requireAuth, async (_req, res) => {
     try {
       const { execFileSync } = await import('node:child_process');
-      const zipPath = path.join(BACKUPS_DIR, 'HomigoCare_LabSuite_Desktop_Bundle.zip');
+      const zipPath = path.join(BACKUPS_DIR, 'HomigoCare_LabSuite_v8_MasterSetup_Bundle.zip');
       execFileSync('python3', [
         '-c',
         `import zipfile, os
 out = ${JSON.stringify(zipPath)}
 files = [
-  'main_web.py','secret_key_web.py','main.py','secret_key_gen.py',
-  'database.py','report_pdf.py','ui_effects.py','build_exes.bat',
+  'main_web.py','secret_key_web.py',
+  'database.py','report_pdf.py','build_exes.bat',
   'PathologyLabPro.spec','SecretKeyGenerator.spec','pathology_lab.db'
 ]
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
@@ -1493,7 +1780,7 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
                 zf.write(p)
 `,
       ]);
-      res.download(zipPath, 'HomigoCare_LabSuite_Desktop_Bundle.zip');
+      res.download(zipPath, 'HomigoCare_LabSuite_v8_MasterSetup_Bundle.zip');
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

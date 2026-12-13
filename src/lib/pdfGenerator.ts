@@ -2,23 +2,56 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { LabOrder, LabSettings, OrderResultRow } from '../types/lab';
 
-export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[], settings: LabSettings): void {
+async function loadImageDataUrl(url: string): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith('data:image/')) return url;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function generateLabReportPdf(
+  order: LabOrder,
+  results: OrderResultRow[],
+  settings: LabSettings
+): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const topMargin = Math.max(10, Number(settings.top_margin_mm || 12));
   let y = topMargin;
 
   if (settings.show_header === 1) {
+    const logoSrc =
+      (await loadImageDataUrl(settings.logo_path || '/brand/logo_full.png')) ||
+      (await loadImageDataUrl('/brand/logo_full.png'));
+    if (logoSrc) {
+      try {
+        doc.addImage(logoSrc, 'PNG', 15, y - 1, 22, 22);
+      } catch {
+        // Skip corrupt custom image cleanly
+      }
+    }
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(17);
     doc.setTextColor(6, 51, 63);
-    doc.text((settings.lab_name || 'HOMIGO CARE DIAGNOSTIC LABORATORY').toUpperCase(), 105, y + 4, { align: 'center' });
+    doc.text((settings.lab_name || 'HOMIGO CARE DIAGNOSTIC LABORATORY').toUpperCase(), 112, y + 4, { align: 'center' });
     y += 9;
 
     if (settings.tagline) {
       doc.setFont('times', 'italic');
       doc.setFontSize(10);
       doc.setTextColor(9, 103, 126);
-      doc.text(settings.tagline, 105, y, { align: 'center' });
+      doc.text(settings.tagline, 112, y, { align: 'center' });
       y += 5;
     }
 
@@ -27,14 +60,15 @@ export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[],
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(74, 102, 112);
-      doc.text(contact, 105, y, { align: 'center' });
+      doc.text(contact, 112, y, { align: 'center' });
       y += 4;
     }
 
+    y = Math.max(y + 2, topMargin + 22);
     doc.setDrawColor(9, 103, 126);
     doc.setLineWidth(0.6);
-    doc.line(15, y + 1, 195, y + 1);
-    y += 7;
+    doc.line(15, y, 195, y);
+    y += 6;
   }
 
   autoTable(doc, {
@@ -116,9 +150,22 @@ export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[],
       head: [['TEST', 'RESULT', 'UNIT', 'NORMAL RANGE']],
       body: items.map((it) => {
         const resVal = it.result_value || '';
-        const flagSuffix = it.flag ? ` (${it.flag})` : '';
+        const flagSuffix = it.flag && it.flag !== 'NORMAL' ? ` (${it.flag})` : '';
         return [it.param_name, `${resVal}${flagSuffix}`, it.unit || '', it.normal_range || ''];
       }),
+      didDrawCell: (data) => {
+        if (data.section === 'body' && data.column.index === 1) {
+          const txt = String(data.cell.text.join(' '));
+          if (/\((HIGH|LOW|ABNORMAL)\)/.test(txt)) {
+            const textWidth = doc.getTextWidth(txt);
+            const cx = data.cell.x + data.cell.width / 2;
+            const cy = data.cell.y + data.cell.height - 2.2;
+            doc.setDrawColor(180, 35, 24);
+            doc.setLineWidth(0.35);
+            doc.line(cx - textWidth / 2, cy, cx + textWidth / 2, cy);
+          }
+        }
+      },
     });
 
     y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
@@ -134,7 +181,7 @@ export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[],
     }
   }
 
-  if (y > 245) {
+  if (y > 240) {
     doc.addPage();
     y = topMargin;
   }
@@ -158,7 +205,7 @@ export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[],
 
   const signers = (settings.signers || []).slice(0, 3);
   if (signers.length > 0) {
-    if (y > 270) {
+    if (y > 265) {
       doc.addPage();
       y = topMargin + 15;
     }
@@ -176,23 +223,46 @@ export function generateLabReportPdf(order: LabOrder, results: OrderResultRow[],
         doc.text(line, x, y + 4 + li * 3.8);
       });
     });
+    y += 16;
   }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    `Verified Clinical Report • Lab ID: ${order.lab_no} • Status: ${order.status || 'Completed'} • Homigo Care Diagnostic Lab Suite v8.0`,
+    105,
+    Math.min(286, y + 4),
+    { align: 'center' }
+  );
 
   doc.save(`Lab_Report_${order.lab_no.replace('/', '-')}_${order.patient_name.replace(/\s+/g, '_')}.pdf`);
 }
 
-export function generateReceiptPdf(
+export async function generateReceiptPdf(
   order: LabOrder,
   tests: Array<{ test_name?: string; name?: string; fee: number }>,
   settings: LabSettings
-): void {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [80, 190] });
-  let y = 8;
+): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [80, 195] });
+  let y = 7;
+
+  const logoSrc =
+    (await loadImageDataUrl(settings.logo_path || '/brand/logo_full.png')) ||
+    (await loadImageDataUrl('/brand/logo_full.png'));
+  if (logoSrc) {
+    try {
+      doc.addImage(logoSrc, 'PNG', 34, y, 12, 12);
+      y += 15;
+    } catch {
+      // Ignore logo render failure
+    }
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.setTextColor(11, 37, 69);
-  const titleLines = doc.splitTextToSize((settings.lab_name || 'PATHOLOGY LAB').toUpperCase(), 70);
+  doc.setTextColor(6, 51, 63);
+  const titleLines = doc.splitTextToSize((settings.lab_name || 'HOMIGO CARE DIAGNOSTIC LABORATORY').toUpperCase(), 70);
   doc.text(titleLines, 40, y, { align: 'center' });
   y += titleLines.length * 4.5 + 1;
 
@@ -206,6 +276,7 @@ export function generateReceiptPdf(
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
+  doc.setTextColor(9, 103, 126);
   doc.text('PATIENT TEST RECEIPT', 40, y, { align: 'center' });
   y += 5;
 
@@ -264,6 +335,12 @@ export function generateReceiptPdf(
       ['Balance Due:', `Rs. ${balance.toFixed(0)}`],
     ],
   });
+
+  const endY = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7);
+  doc.setTextColor(74, 102, 112);
+  doc.text('Because Care Begins at Home — Homigo Care v8.0', 40, endY, { align: 'center' });
 
   doc.save(`Receipt_${order.lab_no.replace('/', '-')}_${order.patient_name.replace(/\s+/g, '_')}.pdf`);
 }

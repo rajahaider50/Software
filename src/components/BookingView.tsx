@@ -5,6 +5,7 @@ import { apiFetch } from '../lib/api';
 import { generateReceiptPdf } from '../lib/pdfGenerator';
 import type { Doctor, LabOrder, LabSettings, TestCatalogItem } from '../types/lab';
 import { AnimatedPageHeader, GlassPanel, PageTransition, TactileButton } from './MotionPrimitives';
+import { QuickAddDoctorModal } from './Modals';
 
 function todayDdMmYyyy(): string {
   const d = new Date();
@@ -12,18 +13,29 @@ function todayDdMmYyyy(): string {
   return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
 }
 
+export interface BookingPrefill {
+  patient_name?: string;
+  age_text?: string;
+  gender?: string;
+  phone?: string;
+  ref_by?: string;
+}
+
 export function BookingView({
+  prefill,
   onOrderSaved,
 }: {
+  prefill?: BookingPrefill | null;
   onOrderSaved: (orderId: number, openResults: boolean) => void;
 }) {
   const [labNo, setLabNo] = useState('');
-  const [patientName, setPatientName] = useState('');
-  const [ageText, setAgeText] = useState('25 Yrs');
-  const [gender, setGender] = useState('Male');
-  const [phone, setPhone] = useState('');
-  const [refBy, setRefBy] = useState('Self');
+  const [patientName, setPatientName] = useState(prefill?.patient_name || '');
+  const [ageText, setAgeText] = useState(prefill?.age_text || '25 Yrs');
+  const [gender, setGender] = useState(prefill?.gender || 'Male');
+  const [phone, setPhone] = useState(prefill?.phone || '');
+  const [refBy, setRefBy] = useState(prefill?.ref_by || 'Self');
   const [specimen, setSpecimen] = useState('Blood');
+  const [quickDocOpen, setQuickDocOpen] = useState(false);
   const [collectionDate, setCollectionDate] = useState(todayDdMmYyyy());
   const [reportingDate, setReportingDate] = useState(todayDdMmYyyy());
 
@@ -56,6 +68,15 @@ export function BookingView({
   useEffect(() => {
     loadInitial().catch((e) => setFeedback({ type: 'err', msg: (e as Error).message }));
   }, []);
+
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.patient_name) setPatientName(prefill.patient_name);
+    if (prefill.age_text) setAgeText(prefill.age_text);
+    if (prefill.gender) setGender(prefill.gender);
+    if (prefill.phone && prefill.phone !== '-') setPhone(prefill.phone);
+    if (prefill.ref_by) setRefBy(prefill.ref_by);
+  }, [prefill]);
 
   const categories = useMemo(() => {
     const set = new Set(catalog.map((t) => t.category || 'General'));
@@ -152,7 +173,7 @@ export function BookingView({
           created_by: 'current',
           created_at: '',
         };
-        generateReceiptPdf(orderObj, selectedTests, settings);
+        await generateReceiptPdf(orderObj, selectedTests, settings);
       }
 
       const nextNo = await apiFetch<{ labNo: string }>('/api/orders/next-lab-no');
@@ -200,28 +221,32 @@ export function BookingView({
           <p className="mt-0.5 text-xs text-[#4A6670]">Clinical intake & specimen metadata</p>
 
           <div className="mt-4 space-y-3.5">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Lab ID No</label>
-                <input
-                  value={labNo}
-                  onChange={(e) => setLabNo(e.target.value)}
-                  className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm font-semibold text-[#09677E] focus:border-[#09677E] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Specimen</label>
-                <select
-                  value={specimen}
-                  onChange={(e) => setSpecimen(e.target.value)}
-                  className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
-                >
-                  {['Blood', 'Urine', 'Stool', 'Semen', 'Sputum', 'Pus'].map((sp) => (
-                    <option key={sp} value={sp}>
-                      {sp}
-                    </option>
-                  ))}
-                </select>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Lab ID No</label>
+              <input
+                value={labNo}
+                onChange={(e) => setLabNo(e.target.value)}
+                className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm font-semibold text-[#09677E] focus:border-[#09677E] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Specimen Type</label>
+              <div className="flex flex-wrap gap-1.5">
+                {['Blood', 'Urine', 'Stool', 'Semen', 'Sputum', 'Pus', 'Swab'].map((sp) => (
+                  <button
+                    key={sp}
+                    type="button"
+                    onClick={() => setSpecimen(sp)}
+                    className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                      specimen === sp
+                        ? 'bg-[#09677E] text-white'
+                        : 'border border-[#D6E8EB] bg-[#F4FAFB] text-[#4A6670] hover:text-[#0B3B45]'
+                    }`}
+                  >
+                    {sp}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -246,33 +271,47 @@ export function BookingView({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Gender</label>
-                <select
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value)}
-                  className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
-                >
-                  {['Male', 'Female', 'Child'].map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
+                <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Phone</label>
+                <input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="03XX-XXXXXXX"
+                  className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
+                />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Phone</label>
-              <input
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="03XX-XXXXXXX"
-                className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white px-3 text-sm text-[#0B3B45] focus:border-[#09677E] focus:outline-none"
-              />
+              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Gender</label>
+              <div className="flex flex-wrap gap-1.5">
+                {['Male', 'Female', 'Child'].map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setGender(g)}
+                    className={`cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold transition-colors ${
+                      gender === g
+                        ? 'bg-[#09677E] text-white'
+                        : 'border border-[#D6E8EB] bg-[#F4FAFB] text-[#4A6670] hover:text-[#0B3B45]'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-[#0B3B45]">Referred By Doctor</label>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-[#0B3B45]">Referred By Doctor</label>
+                <button
+                  type="button"
+                  onClick={() => setQuickDocOpen(true)}
+                  className="cursor-pointer rounded-md bg-[#E3F6F8] px-2 py-0.5 text-[11px] font-bold text-[#09677E] hover:bg-[#d1eff2]"
+                >
+                  + Dr
+                </button>
+              </div>
               <input
                 list="doctors-datalist"
                 value={refBy}
@@ -485,6 +524,15 @@ export function BookingView({
           </GlassPanel>
         </div>
       </div>
+
+      <QuickAddDoctorModal
+        open={quickDocOpen}
+        onClose={() => setQuickDocOpen(false)}
+        onSaved={(newName) => {
+          setRefBy(newName);
+          apiFetch<{ doctors: Doctor[] }>('/api/doctors').then((r) => setDoctors(r.doctors)).catch(() => {});
+        }}
+      />
     </PageTransition>
   );
 }

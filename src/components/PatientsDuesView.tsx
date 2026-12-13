@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, Users, Wallet, ClipboardEdit, CheckCircle2 } from 'lucide-react';
+import { Search, Users, Wallet, ClipboardEdit, CheckCircle2, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import type { LabOrder, PatientSummary } from '../types/lab';
 import { AnimatedPageHeader, GlassPanel, PageTransition, TactileButton } from './MotionPrimitives';
+import type { BookingPrefill } from './BookingView';
 
 export function PatientsDuesView({
   onOpenOrder,
   onOpenCollectPayment,
+  onRebookPatient,
   refreshSignal = 0,
 }: {
   onOpenOrder: (orderId: number) => void;
   onOpenCollectPayment: (order: LabOrder) => void;
+  onRebookPatient: (prefill: BookingPrefill) => void;
   refreshSignal?: number;
 }) {
   const [patients, setPatients] = useState<PatientSummary[]>([]);
@@ -160,6 +163,22 @@ export function PatientsDuesView({
                           >
                             <ClipboardEdit className="h-3.5 w-3.5" />
                             <span>Latest Order</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRebookPatient({
+                                patient_name: p.patient_name,
+                                phone: p.phone === '-' ? '' : p.phone,
+                                age_text: p.age_text,
+                                gender: p.gender,
+                                ref_by: p.ref_by,
+                              })
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-[10px] border border-[#D6E8EB] bg-[#E3F6F8] px-2.5 py-1 text-xs font-semibold text-[#09677E] hover:bg-[#d1eff2]"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>Re-Book</span>
                           </button>
                           {p.pending_due > 0.01 && dueOrder ? (
                             <button

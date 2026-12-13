@@ -82,7 +82,7 @@
       ]),
       h("div", {}, [
         h("div", { class: "sidebar-brand-title", text: "HOMIGO CARE" }),
-        h("div", { class: "sidebar-brand-sub", text: "Diagnostic Suite" }),
+        h("div", { class: "sidebar-brand-sub", text: "Diagnostic Suite v8.0" }),
       ]),
     ]));
 

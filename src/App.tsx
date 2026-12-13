@@ -26,7 +26,7 @@ import { apiFetch, getStoredToken, setStoredToken } from './lib/api';
 import type { AuthUser, LabOrder, LabSettings, LicenseStatus, NotificationAlert } from './types/lab';
 import { LoginView } from './components/LoginView';
 import { DashboardView } from './components/DashboardView';
-import { BookingView } from './components/BookingView';
+import { BookingView, type BookingPrefill } from './components/BookingView';
 import { ResultsView } from './components/ResultsView';
 import { HistoryView } from './components/HistoryView';
 import { TestsCatalogView } from './components/TestsCatalogView';
@@ -61,6 +61,8 @@ export default function App() {
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [collectOrder, setCollectOrder] = useState<LabOrder | null>(null);
   const [patientsRefresh, setPatientsRefresh] = useState(0);
+  const [bookingPrefill, setBookingPrefill] = useState<BookingPrefill | null>(null);
+  const [settingsSection, setSettingsSection] = useState<'settings' | 'doctors'>('settings');
 
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -149,7 +151,7 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F4FAFB]">
         <div className="glass-surface rounded-[20px] px-6 py-4 text-sm font-semibold text-[#0B3B45]">
-          Loading Homigo Care — Diagnostic Lab Suite...
+          Loading Homigo Care — Diagnostic Lab Suite v8.0...
         </div>
       </div>
     );
@@ -214,7 +216,15 @@ export default function App() {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         onOpenOrder={handleOpenOrder}
-        onNavigate={(t) => setActiveTab(t)}
+        onNavigate={(t) => {
+          if (t === 'doctors') {
+            setSettingsSection('doctors');
+            setActiveTab('settings');
+          } else {
+            if (t === 'settings') setSettingsSection('settings');
+            setActiveTab(t);
+          }
+        }}
       />
 
       <CollectPaymentModal
@@ -252,7 +262,7 @@ export default function App() {
             <div className="flex min-w-0 items-center gap-3">
               <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[12px] bg-white p-1 shadow-xs">
                 <img
-                  src={labSettings?.logo_path || '/brand/heart.png'}
+                  src={labSettings?.logo_path || '/brand/logo_full.png'}
                   alt="Homigo Care Emblem"
                   className="h-full w-full object-contain"
                 />
@@ -260,7 +270,7 @@ export default function App() {
               <div className="min-w-0">
                 <p className="truncate font-display text-sm font-bold text-white">Homigo Care</p>
                 <p className="truncate text-[11px] text-[#E3F6F8]">
-                  {labSettings?.lab_name || 'Diagnostic Lab Suite'}
+                  {labSettings?.lab_name || 'Diagnostic Lab Suite v8.0'}
                 </p>
               </div>
             </div>
@@ -414,7 +424,9 @@ export default function App() {
             ) : activeTab === 'booking' ? (
               <BookingView
                 key="booking"
+                prefill={bookingPrefill}
                 onOrderSaved={(orderId, openResults) => {
+                  setBookingPrefill(null);
                   setActiveOrderId(orderId);
                   if (openResults) setActiveTab('results');
                 }}
@@ -430,14 +442,29 @@ export default function App() {
                 key="patients"
                 onOpenOrder={handleOpenOrder}
                 onOpenCollectPayment={(ord) => setCollectOrder(ord)}
+                onRebookPatient={(pref) => {
+                  setBookingPrefill(pref);
+                  setActiveTab('booking');
+                }}
                 refreshSignal={patientsRefresh}
               />
             ) : activeTab === 'history' ? (
-              <HistoryView key="history" isAdmin={isAdmin} onOpenOrder={handleOpenOrder} />
+              <HistoryView
+                key="history"
+                isAdmin={isAdmin}
+                onOpenOrder={handleOpenOrder}
+                onOpenCollectPayment={(ord) => setCollectOrder(ord)}
+                refreshSignal={patientsRefresh}
+              />
             ) : activeTab === 'tests' ? (
               <TestsCatalogView key="tests" isAdmin={isAdmin} />
             ) : activeTab === 'settings' ? (
-              <SettingsAndDoctorsView key="settings" isAdmin={isAdmin} />
+              <SettingsAndDoctorsView
+                key="settings"
+                isAdmin={isAdmin}
+                initialSection={settingsSection}
+                onOpenOrder={handleOpenOrder}
+              />
             ) : (
               <AdminAccessView key="access" />
             )}

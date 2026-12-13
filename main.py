@@ -75,7 +75,7 @@ class LoginWindow(tk.Tk):
         self._icons = {}
 
         apply_window_icon(self, "app_icon.ico")
-        self.title("Pathology Lab Pro - Hospital Sign In")
+        self.title("Homigo Care — Diagnostic Lab Suite v8.0 | Sign In")
         w, h = 780, 470
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
@@ -294,7 +294,7 @@ class LabSoftwareApp(tk.Tk):
         self._icons = {}
 
         apply_window_icon(self, "app_icon.ico")
-        self.title(f"Pathology Lab Pro Master  |  {current_user['full_name']} ({current_user['role']})")
+        self.title(f"Homigo Care — Diagnostic Lab Suite v8.0  |  {current_user['full_name']} ({current_user['role']})")
         self.geometry("1380x850")
         self.minsize(1180, 700)
         self.configure(bg=COLORS["bg_canvas"])
@@ -333,8 +333,8 @@ class LabSoftwareApp(tk.Tk):
             tk.Label(brand, image=emblem, bg=COLORS["sidebar_bg"]).pack(side="left", padx=(0, 10))
         btxt = tk.Frame(brand, bg=COLORS["sidebar_bg"])
         btxt.pack(side="left", fill="x")
-        tk.Label(btxt, text="Pathology Lab Pro", font=("Segoe UI", 12, "bold"), bg=COLORS["sidebar_bg"], fg=COLORS["text_dark"]).pack(anchor="w")
-        tk.Label(btxt, text="HOSPITAL SUITE v5.0", font=("Segoe UI", 8, "bold"), bg=COLORS["sidebar_bg"], fg=COLORS["teal"]).pack(anchor="w")
+        tk.Label(btxt, text="Homigo Care", font=("Segoe UI", 12, "bold"), bg=COLORS["sidebar_bg"], fg=COLORS["text_dark"]).pack(anchor="w")
+        tk.Label(btxt, text="DIAGNOSTIC SUITE v8.0", font=("Segoe UI", 8, "bold"), bg=COLORS["sidebar_bg"], fg=COLORS["teal"]).pack(anchor="w")
 
         tk.Frame(self.sidebar, bg=COLORS["border"], height=1).pack(fill="x", padx=14)
 
@@ -563,7 +563,7 @@ class LabSoftwareApp(tk.Tk):
             "settings": "Lab Branding, Master Setup & System Diagnostics",
             "users": "Staff Logins & Secret Key Generator",
         }
-        title_str = titles.get(key, "Pathology Lab Pro")
+        title_str = titles.get(key, "Homigo Care — Diagnostic Lab Suite v8.0")
         if animate_text:
             self.lbl_page_title.animate_text(title_str)
         else:

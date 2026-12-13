@@ -8,6 +8,7 @@ import { AnimatedPageHeader, GlassPanel, PageTransition, TactileButton } from '.
 export function TestsCatalogView({ isAdmin }: { isAdmin: boolean }) {
   const [tests, setTests] = useState<TestCatalogItem[]>([]);
   const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('ALL');
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const [testCode, setTestCode] = useState('');
@@ -35,16 +36,23 @@ export function TestsCatalogView({ isAdmin }: { isAdmin: boolean }) {
     loadTests().catch((e) => setFeedback({ type: 'err', msg: (e as Error).message }));
   }, []);
 
+  const categories = useMemo(() => {
+    const set = new Set(tests.map((t) => t.category || 'General'));
+    return ['ALL', ...Array.from(set)];
+  }, [tests]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tests.filter(
-      (t) =>
+    return tests.filter((t) => {
+      const catOk = catFilter === 'ALL' || (t.category || 'General') === catFilter;
+      const qOk =
         !q ||
         t.test_name.toLowerCase().includes(q) ||
         (t.test_code || '').toLowerCase().includes(q) ||
-        (t.category || '').toLowerCase().includes(q)
-    );
-  }, [tests, search]);
+        (t.category || '').toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+  }, [tests, search, catFilter]);
 
   function selectTest(t: TestCatalogItem) {
     setSelectedId(t.id);
@@ -130,6 +138,21 @@ export function TestsCatalogView({ isAdmin }: { isAdmin: boolean }) {
     }
   }
 
+  async function handleDeleteTest() {
+    if (!selectedId) return;
+    setSaving(true);
+    try {
+      await apiFetch(`/api/tests/${selectedId}`, { method: 'DELETE' });
+      clearEditor();
+      await loadTests();
+      setFeedback({ type: 'ok', msg: 'Diagnostic test deleted from catalog.' });
+    } catch (e) {
+      setFeedback({ type: 'err', msg: (e as Error).message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <PageTransition pageKey="tests">
       <AnimatedPageHeader
@@ -172,7 +195,22 @@ export function TestsCatalogView({ isAdmin }: { isAdmin: boolean }) {
             />
           </div>
 
-          <div className="mt-3 max-h-[540px] divide-y divide-[#D6E8EB]/60 overflow-y-auto pr-1">
+          <div className="mt-3 flex flex-wrap gap-1.5 rounded-[12px] bg-[#F4FAFB] p-1">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCatFilter(cat)}
+                className={`cursor-pointer rounded-[10px] px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  catFilter === cat ? 'bg-[#09677E] text-white' : 'text-[#4A6670] hover:text-[#0B3B45]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-3 max-h-[500px] divide-y divide-[#D6E8EB]/60 overflow-y-auto pr-1">
             {filtered.map((t) => (
               <button
                 key={t.id}
@@ -351,7 +389,13 @@ export function TestsCatalogView({ isAdmin }: { isAdmin: boolean }) {
           </div>
 
           {isAdmin ? (
-            <div className="mt-6 flex justify-end border-t border-[#D6E8EB] pt-4">
+            <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-[#D6E8EB] pt-4">
+              {selectedId ? (
+                <TactileButton variant="danger" disabled={saving} onClick={handleDeleteTest}>
+                  <Trash2 className="h-4 w-4" />
+                  <span>Delete Test</span>
+                </TactileButton>
+              ) : null}
               <TactileButton disabled={saving} onClick={handleSaveTest}>
                 <Save className="h-4 w-4" />
                 <span>{saving ? 'Saving...' : 'Save Test to Database'}</span>
