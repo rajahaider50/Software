@@ -1,5 +1,6 @@
-import os
+import csv
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime
@@ -13,14 +14,21 @@ from database import (
     get_conn,
     next_lab_no,
     backup_database,
+    restore_database,
     verify_user,
     hash_pw,
+    log_activity,
     get_all_doctors,
+    get_doctor_profile,
     save_doctor_record,
     delete_doctor_record,
+    get_patients_summary,
+    record_order_payment,
+    global_search,
+    get_notifications,
+    get_system_diagnostics,
     generate_time_key,
     list_license_keys,
-    set_license_key_active,
     validate_license_key,
     get_dashboard_metrics,
 )
@@ -32,11 +40,14 @@ from ui_effects import (
     HoverButton,
     GlassCard,
     AnimatedTextLabel,
+    LivePulseCanvas,
+    HeroGlowCard,
+    LiveSplineChart,
+    CapsuleBarChart,
+    DonutStatCanvas,
+    MiniCalendarWidget,
     configure_modern_ttk_style,
     load_icon,
-    draw_target_gauge,
-    draw_revenue_chart,
-    draw_category_bars,
 )
 
 REPORTS_DIR = os.path.join(APP_DIR, "generated_reports")
@@ -60,8 +71,8 @@ class LoginWindow(tk.Tk):
         self.sound = sound or SoundEngine()
         self._icons = {}
 
-        self.title("Pathology Lab Pro - Sign In")
-        w, h = 700, 400
+        self.title("Pathology Lab Pro - Master Suite Sign In")
+        w, h = 760, 440
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
         self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}")
@@ -75,55 +86,56 @@ class LoginWindow(tk.Tk):
         except Exception:
             pass
 
-        shell = tk.Frame(self, bg="#FFFFFF", highlightbackground=COLORS["cyan"], highlightthickness=1)
-        shell.place(relx=0.5, rely=0.5, anchor="center", width=650, height=352)
+        shell = tk.Frame(self, bg="#FFFFFF", highlightbackground=COLORS["cyan"], highlightthickness=2)
+        shell.place(relx=0.5, rely=0.5, anchor="center", width=704, height=388)
 
-        # Left Brand Panel
-        left = tk.Frame(shell, bg=COLORS["navy"], width=265, padx=24, pady=24)
+        left = tk.Frame(shell, bg=COLORS["navy"], width=292, padx=24, pady=24)
         left.pack(side="left", fill="y")
         left.pack_propagate(False)
 
         emblem = load_icon("lab_emblem.png", self._icons)
         if emblem:
-            tk.Label(left, image=emblem, bg=COLORS["navy"]).pack(anchor="w", pady=(4, 12))
+            tk.Label(left, image=emblem, bg=COLORS["navy"]).pack(anchor="w", pady=(2, 10))
 
         tk.Label(
             left,
             text="PATHOLOGY LAB PRO",
-            font=("Segoe UI", 14, "bold"),
+            font=("Segoe UI", 15, "bold"),
             bg=COLORS["navy"],
             fg="#FFFFFF",
         ).pack(anchor="w")
         tk.Label(
             left,
-            text="Clinical Diagnostic & Reporting Suite",
-            font=("Segoe UI", 9),
+            text="Master Clinical & Diagnostic Suite",
+            font=("Segoe UI", 9, "bold"),
             bg=COLORS["navy"],
             fg="#67E8F9",
-        ).pack(anchor="w", pady=(2, 16))
+        ).pack(anchor="w", pady=(2, 10))
+
+        LivePulseCanvas(left, width=230, height=34, bg=COLORS["navy"], line_color="#22D3EE").pack(anchor="w", pady=(0, 12))
+
         tk.Label(
             left,
-            text="Manage patient bookings, automated parameter flags, A4 reports, thermal receipts, and billing analytics.",
+            text="Complete Lab Management: Bookings, Auto-Flagged Results, A4 Reports, 80mm Receipts, Referring Doctors CRM & Live Analytics.",
             font=("Segoe UI", 9),
             bg=COLORS["navy"],
             fg="#CBD5E1",
-            wraplength=215,
+            wraplength=240,
             justify="left",
         ).pack(anchor="w")
         tk.Label(
             left,
-            text="Default: admin / 1234  or  staff / 1234",
+            text="Demo Access: admin / 1234  or  staff / 1234",
             font=("Segoe UI", 8),
             bg=COLORS["navy"],
             fg="#94A3B8",
         ).pack(side="bottom", anchor="w")
 
-        # Right Sign-in Form
         right = tk.Frame(shell, bg="#FFFFFF", padx=32, pady=28)
         right.pack(side="right", fill="both", expand=True)
 
-        tk.Label(right, text="Sign in to Workspace", font=("Segoe UI", 16, "bold"), bg="#FFFFFF", fg=COLORS["navy"]).pack(anchor="w")
-        tk.Label(right, text="Enter your User ID and password to continue.", font=("Segoe UI", 9), bg="#FFFFFF", fg=COLORS["text_soft"]).pack(anchor="w", pady=(2, 18))
+        tk.Label(right, text="Sign in to Master Workspace", font=("Segoe UI", 16, "bold"), bg="#FFFFFF", fg=COLORS["navy"]).pack(anchor="w")
+        tk.Label(right, text="Enter your User ID and password to open the laboratory system.", font=("Segoe UI", 9), bg="#FFFFFF", fg=COLORS["text_soft"]).pack(anchor="w", pady=(2, 18))
 
         tk.Label(right, text="User ID (Username)", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
         self.var_user = tk.StringVar(value="admin")
@@ -133,7 +145,7 @@ class LoginWindow(tk.Tk):
         self.var_pass = tk.StringVar(value="1234")
         ent_p = ttk.Entry(right, textvariable=self.var_pass, show="*", font=("Segoe UI", 10))
         ent_p.pack(fill="x", pady=(4, 18))
-        ent_p.bind("<Return>", lambda e: self.do_login())
+        ent_p.bind("<Return>", lambda _e: self.do_login())
 
         HoverButton(
             right,
@@ -142,7 +154,7 @@ class LoginWindow(tk.Tk):
             bg=COLORS["navy"],
             hover_bg=COLORS["navy_mid"],
             font=("Segoe UI", 10, "bold"),
-            pady=9,
+            pady=10,
             sound=self.sound,
         ).pack(fill="x")
 
@@ -151,24 +163,24 @@ class LoginWindow(tk.Tk):
         tk.Button(
             quick,
             text="Fill Admin",
-            bg="#F1F5F9",
+            bg="#EEF5FA",
             fg=COLORS["navy"],
             relief="flat",
             font=("Segoe UI", 8, "bold"),
-            padx=10,
-            pady=4,
+            padx=12,
+            pady=5,
             cursor="hand2",
             command=lambda: (self.var_user.set("admin"), self.var_pass.set("1234")),
         ).pack(side="left")
         tk.Button(
             quick,
             text="Fill Staff",
-            bg="#F1F5F9",
+            bg="#EEF5FA",
             fg=COLORS["text_muted"],
             relief="flat",
             font=("Segoe UI", 8, "bold"),
-            padx=10,
-            pady=4,
+            padx=12,
+            pady=5,
             cursor="hand2",
             command=lambda: (self.var_user.set("staff"), self.var_pass.set("1234")),
         ).pack(side="left", padx=8)
@@ -189,6 +201,7 @@ class LoginWindow(tk.Tk):
             messagebox.showerror("Login Failed", "Ghalat User ID ya Password!")
             return
         self.sound.play("success")
+        log_activity("login", f"User Signed In: {user['full_name']}", f"Role: {user['role']}", user["username"])
         self.destroy()
         app = LabSoftwareApp(user, sound=self.sound)
         app.mainloop()
@@ -202,9 +215,9 @@ class LabSoftwareApp(tk.Tk):
         self.sound = sound or SoundEngine()
         self._icons = {}
 
-        self.title(f"Pathology Lab Pro  |  {current_user['full_name']} ({current_user['role']})")
-        self.geometry("1320x820")
-        self.minsize(1140, 680)
+        self.title(f"Pathology Lab Pro Master  |  {current_user['full_name']} ({current_user['role']})")
+        self.geometry("1380x850")
+        self.minsize(1180, 700)
         self.configure(bg=COLORS["bg_canvas"])
         configure_modern_ttk_style(self)
 
@@ -215,8 +228,8 @@ class LabSoftwareApp(tk.Tk):
         self.pages = {}
         self.active_page_key = None
 
-        # Root layout: Left Sidebar + Right Workspace
-        self.sidebar = tk.Frame(self, bg=COLORS["navy"], width=236)
+        # Root layout: Deep Teal-Navy Sidebar + Workspace
+        self.sidebar = tk.Frame(self, bg=COLORS["navy_deep"], width=248)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
 
@@ -226,11 +239,11 @@ class LabSoftwareApp(tk.Tk):
         self._build_sidebar()
         self._build_topbar()
 
-        self.content_area = tk.Frame(self.main_col, bg=COLORS["bg_canvas"], padx=20, pady=16)
+        self.content_area = tk.Frame(self.main_col, bg=COLORS["bg_canvas"], padx=18, pady=14)
         self.content_area.pack(fill="both", expand=True)
 
-        # Build pages
         self._create_pages()
+        self.bind("<Control-k>", lambda _e: self.open_global_search())
         self.switch_page("dashboard", animate_text=True)
 
     def _build_sidebar(self):
@@ -241,66 +254,85 @@ class LabSoftwareApp(tk.Tk):
             tk.Label(brand, image=emblem, bg=COLORS["navy_deep"]).pack(side="left", padx=(0, 10))
         btxt = tk.Frame(brand, bg=COLORS["navy_deep"])
         btxt.pack(side="left", fill="x")
-        tk.Label(btxt, text="Pathology Lab Pro", font=("Segoe UI", 11, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
-        tk.Label(btxt, text="Diagnostic Suite", font=("Segoe UI", 8), bg=COLORS["navy_deep"], fg="#67E8F9").pack(anchor="w")
+        tk.Label(btxt, text="Pathology Lab Pro", font=("Segoe UI", 12, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
+        tk.Label(btxt, text="MASTER CLINICAL SUITE", font=("Segoe UI", 8, "bold"), bg=COLORS["navy_deep"], fg="#22D3EE").pack(anchor="w")
 
-        nav_wrap = tk.Frame(self.sidebar, bg=COLORS["navy"], padx=10, pady=12)
+        tk.Frame(self.sidebar, bg="#134257", height=1).pack(fill="x", padx=14)
+
+        nav_wrap = tk.Frame(self.sidebar, bg=COLORS["navy_deep"], padx=10, pady=8)
         nav_wrap.pack(fill="both", expand=True)
 
-        nav_items = [
-            ("dashboard", "Dashboard", "nav_dashboard.png"),
-            ("booking", "Patient Booking", "nav_booking.png"),
-            ("results", "Result Entry & PDF", "nav_results.png"),
-            ("history", "Reports History", "nav_history.png"),
-            ("tests", "Test Catalog", "nav_tests.png"),
-            ("settings", "Lab Branding", "nav_settings.png"),
-            ("doctors", "Doctors (Ref By)", "nav_doctors.png"),
+        sections = [
+            ("MAIN MENU", [
+                ("dashboard", "Dashboard", "nav_dashboard.png"),
+                ("booking", "Patient Booking", "nav_booking.png"),
+                ("results", "Result Entry & PDF", "nav_results.png"),
+            ]),
+            ("CLINICAL RECORDS", [
+                ("patients", "Patients & Dues", "nav_patients.png"),
+                ("history", "Reports History", "nav_history.png"),
+                ("tests", "Test Catalog", "nav_tests.png"),
+            ]),
+            ("DIRECTORY & SETUP", [
+                ("doctors", "Doctors CRM", "nav_doctors.png"),
+                ("settings", "Lab & Master Setup", "nav_settings.png"),
+            ]),
         ]
         if self.is_admin:
-            nav_items.append(("users", "Users & Secret Keys", "nav_keys.png"))
+            sections[-1][1].append(("users", "Users & Secret Keys", "nav_keys.png"))
 
-        for key, label, icon_file in nav_items:
-            ic = load_icon(icon_file, self._icons)
-            btn = tk.Button(
+        for sec_title, items in sections:
+            tk.Label(
                 nav_wrap,
-                text=f"  {label}",
-                image=ic,
-                compound="left" if ic else "none",
-                anchor="w",
-                bg=COLORS["navy"],
-                fg="#E2E8F0",
-                activebackground=COLORS["navy_mid"],
-                activeforeground="#FFFFFF",
-                font=("Segoe UI", 10, "bold"),
-                relief="flat",
-                bd=0,
-                padx=12,
-                pady=10,
-                cursor="hand2",
-                command=lambda k=key: self.switch_page(k),
-            )
-            btn.pack(fill="x", pady=2)
-            btn.bind("<Enter>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["navy_mid"]) if self.active_page_key != k else None)
-            btn.bind("<Leave>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["navy"]) if self.active_page_key != k else None)
-            self.nav_buttons[key] = btn
+                text=sec_title,
+                font=("Segoe UI", 8, "bold"),
+                bg=COLORS["navy_deep"],
+                fg="#648B9F",
+                padx=10,
+            ).pack(anchor="w", pady=(8, 3))
+            for key, label, icon_file in items:
+                ic = load_icon(icon_file, self._icons)
+                btn = tk.Button(
+                    nav_wrap,
+                    text=f"  {label}",
+                    image=ic,
+                    compound="left" if ic else "none",
+                    anchor="w",
+                    bg=COLORS["navy_deep"],
+                    fg="#D8E8F0",
+                    activebackground=COLORS["sidebar_active"],
+                    activeforeground="#FFFFFF",
+                    font=("Segoe UI", 10, "bold"),
+                    relief="flat",
+                    bd=0,
+                    padx=12,
+                    pady=8,
+                    cursor="hand2",
+                    command=lambda k=key: self.switch_page(k),
+                )
+                btn.pack(fill="x", pady=2)
+                btn.bind("<Enter>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["navy_mid"]) if self.active_page_key != k else None)
+                btn.bind("<Leave>", lambda _e, b=btn, k=key: b.configure(bg=COLORS["navy_deep"]) if self.active_page_key != k else None)
+                self.nav_buttons[key] = btn
 
-        # Bottom User Profile & Logout
-        footer = tk.Frame(self.sidebar, bg=COLORS["navy_deep"], padx=14, pady=14)
+        # Bottom Profile Badge
+        footer = tk.Frame(self.sidebar, bg="#05141E", padx=14, pady=12)
         footer.pack(side="bottom", fill="x")
-        tk.Label(
-            footer,
-            text=self.current_user["full_name"],
-            font=("Segoe UI", 9, "bold"),
-            bg=COLORS["navy_deep"],
-            fg="#FFFFFF",
-        ).pack(anchor="w")
-        tk.Label(
-            footer,
-            text=f"{self.current_user['username']}  |  {self.current_user['role']}",
-            font=("Segoe UI", 8),
-            bg=COLORS["navy_deep"],
-            fg="#94A3B8",
-        ).pack(anchor="w", pady=(1, 10))
+
+        prow = tk.Frame(footer, bg="#05141E")
+        prow.pack(fill="x", pady=(0, 8))
+        initials = "".join([p[0].upper() for p in self.current_user["full_name"].split()[:2]]) or "LB"
+        av = tk.Canvas(prow, width=36, height=36, bg="#05141E", highlightthickness=0)
+        av.pack(side="left", padx=(0, 10))
+        av.create_oval(2, 2, 34, 34, fill="#0E7490", outline="#22D3EE", width=2)
+        av.create_text(18, 18, text=initials, font=("Segoe UI", 10, "bold"), fill="#FFFFFF")
+        av.create_oval(25, 25, 34, 34, fill="#10B981", outline="#05141E", width=2)
+
+        ptxt = tk.Frame(prow, bg="#05141E")
+        ptxt.pack(side="left", fill="x")
+        tk.Label(ptxt, text=self.current_user["full_name"], font=("Segoe UI", 9, "bold"), bg="#05141E", fg="#FFFFFF").pack(anchor="w")
+        tk.Label(ptxt, text=f"{self.current_user['username']} | {self.current_user['role']}", font=("Segoe UI", 8), bg="#05141E", fg="#7DD3FC").pack(anchor="w")
+
         HoverButton(
             footer,
             text="Sign Out",
@@ -313,16 +345,22 @@ class LabSoftwareApp(tk.Tk):
         ).pack(fill="x")
 
     def _build_topbar(self):
-        topbar = tk.Frame(self.main_col, bg="#FFFFFF", height=60, highlightbackground=COLORS["border"], highlightthickness=1)
+        topbar = tk.Frame(self.main_col, bg="#FFFFFF", height=64, highlightbackground=COLORS["border"], highlightthickness=1)
         topbar.pack(fill="x")
         topbar.pack_propagate(False)
 
-        left = tk.Frame(topbar, bg="#FFFFFF", padx=20)
+        left = tk.Frame(topbar, bg="#FFFFFF", padx=18)
         left.pack(side="left", fill="y")
         self.lbl_page_title = AnimatedTextLabel(left, text="Executive Dashboard", font=("Segoe UI", 14, "bold"), bg="#FFFFFF", fg=COLORS["navy"])
-        self.lbl_page_title.pack(side="left", pady=14)
+        self.lbl_page_title.pack(side="left", pady=16)
 
-        right = tk.Frame(topbar, bg="#FFFFFF", padx=20)
+        # Live continuous ECG indicator right beside title
+        pulse_box = tk.Frame(left, bg="#F0F9FF", padx=8, pady=4, highlightbackground="#BAE6FD", highlightthickness=1)
+        pulse_box.pack(side="left", padx=14, pady=12)
+        LivePulseCanvas(pulse_box, width=82, height=24, bg="#F0F9FF", line_color="#0E7490").pack(side="left")
+        tk.Label(pulse_box, text="LIVE", font=("Consolas", 8, "bold"), bg="#F0F9FF", fg="#0E7490", padx=4).pack(side="left")
+
+        right = tk.Frame(topbar, bg="#FFFFFF", padx=16)
         right.pack(side="right", fill="y")
 
         HoverButton(
@@ -333,9 +371,9 @@ class LabSoftwareApp(tk.Tk):
             hover_bg=COLORS["navy_mid"],
             font=("Segoe UI", 9, "bold"),
             padx=14,
-            pady=6,
+            pady=7,
             sound=self.sound,
-        ).pack(side="right", pady=12)
+        ).pack(side="right", pady=14)
 
         self.btn_sound = tk.Button(
             right,
@@ -351,7 +389,45 @@ class LabSoftwareApp(tk.Tk):
             cursor="hand2",
             command=self.toggle_sound,
         )
-        self.btn_sound.pack(side="right", padx=10, pady=12)
+        self.btn_sound.pack(side="right", padx=8, pady=14)
+
+        self.btn_alerts = tk.Button(
+            right,
+            text=" Alerts (0)",
+            image=load_icon("icon_bell.png", self._icons),
+            compound="left",
+            bg="#FEF3C7",
+            fg="#92400E",
+            relief="flat",
+            font=("Segoe UI", 8, "bold"),
+            padx=10,
+            pady=6,
+            cursor="hand2",
+            command=self.open_notifications_dialog,
+        )
+        self.btn_alerts.pack(side="right", padx=(0, 4), pady=14)
+
+        # Global Search (Ctrl+K)
+        srch_box = tk.Frame(right, bg="#F1F5F9", padx=8, pady=3, highlightbackground=COLORS["border"], highlightthickness=1)
+        srch_box.pack(side="right", padx=10, pady=14)
+        ic_s = load_icon("icon_search.png", self._icons)
+        if ic_s:
+            tk.Label(srch_box, image=ic_s, bg="#F1F5F9").pack(side="left", padx=(0, 4))
+        self.var_global_q = tk.StringVar()
+        ent_gs = tk.Entry(srch_box, textvariable=self.var_global_q, width=22, font=("Segoe UI", 9), bg="#F1F5F9", fg=COLORS["text_dark"], relief="flat", bd=0)
+        ent_gs.pack(side="left", ipady=3)
+        ent_gs.bind("<Return>", lambda _e: self.open_global_search(self.var_global_q.get()))
+        tk.Button(
+            srch_box,
+            text="Ctrl+K",
+            bg="#FFFFFF",
+            fg=COLORS["text_soft"],
+            font=("Consolas", 8, "bold"),
+            relief="flat",
+            padx=6,
+            cursor="hand2",
+            command=lambda: self.open_global_search(self.var_global_q.get()),
+        ).pack(side="left", padx=(4, 0))
 
     def toggle_sound(self):
         self.sound.enabled = not self.sound.enabled
@@ -362,7 +438,7 @@ class LabSoftwareApp(tk.Tk):
             self.btn_sound.configure(text=" Sound: OFF", image=load_icon("sound_off.png", self._icons))
 
     def _create_pages(self):
-        keys = ["dashboard", "booking", "results", "history", "tests", "settings", "doctors"]
+        keys = ["dashboard", "booking", "results", "patients", "history", "tests", "doctors", "settings"]
         if self.is_admin:
             keys.append("users")
         for k in keys:
@@ -372,10 +448,11 @@ class LabSoftwareApp(tk.Tk):
         self.build_dashboard_tab()
         self.build_booking_tab()
         self.build_results_tab()
+        self.build_patients_tab()
         self.build_history_tab()
         self.build_tests_tab()
-        self.build_settings_tab()
         self.build_doctors_tab()
+        self.build_settings_tab()
         if self.is_admin:
             self.build_users_tab()
 
@@ -394,18 +471,19 @@ class LabSoftwareApp(tk.Tk):
 
         for k, btn in self.nav_buttons.items():
             if k == key:
-                btn.configure(bg=COLORS["teal"], fg="#FFFFFF")
+                btn.configure(bg=COLORS["sidebar_active"], fg="#FFFFFF")
             else:
-                btn.configure(bg=COLORS["navy"], fg="#E2E8F0")
+                btn.configure(bg=COLORS["navy_deep"], fg="#D8E8F0")
 
         titles = {
             "dashboard": "Executive Clinical Dashboard",
-            "booking": "Patient Booking & 80mm Receipt",
+            "booking": "Patient Booking & 80mm Thermal Receipt",
             "results": "Diagnostic Result Entry & A4 PDF Report",
-            "history": "Reports History & Cash Ledger",
+            "patients": "Patients Directory & Pending Dues Collector",
+            "history": "Reports History, Cash Ledger & CSV Export",
             "tests": "Test Catalog & Reference Ranges",
-            "settings": "Lab Branding, Letterhead & Signers",
-            "doctors": "Referring Doctors Directory",
+            "doctors": "Referring Doctors CRM & Commission Profiling",
+            "settings": "Lab Branding, Master Setup & System Diagnostics",
             "users": "Staff Logins & Secret Key Generator",
         }
         title_str = titles.get(key, "Pathology Lab Pro")
@@ -414,10 +492,126 @@ class LabSoftwareApp(tk.Tk):
         else:
             self.lbl_page_title.configure(text=title_str)
 
+        self._update_alerts_badge()
+
         if key == "dashboard":
             self.refresh_dashboard()
+        elif key == "patients":
+            self.refresh_patients_table()
         elif key == "history":
             self.refresh_history()
+        elif key == "doctors":
+            self.refresh_doctors_table()
+
+    def _update_alerts_badge(self):
+        alerts = get_notifications()
+        cnt = len(alerts)
+        if cnt > 0:
+            self.btn_alerts.configure(text=f" Alerts ({cnt})", bg="#FEE2E2", fg="#991B1B")
+        else:
+            self.btn_alerts.configure(text=" Alerts (0)", bg="#DCFCE7", fg="#166534")
+
+    def open_notifications_dialog(self):
+        self.sound.play("notify")
+        alerts = get_notifications()
+        win = tk.Toplevel(self)
+        win.title("Clinical Alerts & Pending Actions")
+        win.geometry("620x420")
+        win.configure(bg=COLORS["bg_canvas"])
+        win.transient(self)
+
+        hdr = tk.Frame(win, bg=COLORS["navy_deep"], padx=16, pady=12)
+        hdr.pack(fill="x")
+        tk.Label(hdr, text=f"Clinical Alerts Center ({len(alerts)})", font=("Segoe UI", 12, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
+        tk.Label(hdr, text="Double-click any alert to open the corresponding screen.", font=("Segoe UI", 9), bg=COLORS["navy_deep"], fg="#67E8F9").pack(anchor="w")
+
+        tree = ttk.Treeview(win, columns=("level", "title", "detail", "page", "oid"), show="headings", height=12)
+        for c, w, lbl in [("level", 80, "PRIORITY"), ("title", 260, "ALERT"), ("detail", 240, "DETAIL"), ("page", 0, ""), ("oid", 0, "")]:
+            tree.heading(c, text=lbl)
+            tree.column(c, width=w, stretch=(w > 0))
+        tree["displaycolumns"] = ("level", "title", "detail")
+        tree.pack(fill="both", expand=True, padx=14, pady=14)
+
+        for a in alerts:
+            tree.insert("", "end", values=(a["level"].upper(), a["title"], a["detail"], a["page"], a["order_id"]))
+
+        if not alerts:
+            tree.insert("", "end", values=("OK", "All caught up!", "No pending results or unpaid balances.", "dashboard", 0))
+
+        def on_open(_e=None):
+            sel = tree.selection()
+            if not sel:
+                return
+            vals = tree.item(sel[0], "values")
+            page, oid = vals[3], int(vals[4] or 0)
+            win.destroy()
+            if page == "results" and oid > 0:
+                self.load_order_for_results(oid)
+                self.switch_page("results")
+            elif page == "patients":
+                self.switch_page("patients")
+
+        tree.bind("<Double-1>", on_open)
+        HoverButton(win, text="Open Selected Alert", command=on_open, bg=COLORS["teal"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(pady=(0, 12))
+
+    def open_global_search(self, initial_q=""):
+        self.sound.play("click")
+        win = tk.Toplevel(self)
+        win.title("Quick Global Search (Patients, Lab IDs, Doctors, Tests)")
+        win.geometry("700x460")
+        win.configure(bg=COLORS["bg_canvas"])
+        win.transient(self)
+
+        top = tk.Frame(win, bg=COLORS["navy_deep"], padx=16, pady=12)
+        top.pack(fill="x")
+        tk.Label(top, text="Global Master Search", font=("Segoe UI", 12, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
+        v_q = tk.StringVar(value=initial_q)
+        ent = ttk.Entry(top, textvariable=v_q, font=("Segoe UI", 11))
+        ent.pack(fill="x", pady=(8, 2))
+        ent.focus_set()
+
+        tree = ttk.Treeview(win, columns=("type", "title", "sub", "key_id"), show="headings", height=13)
+        for c, w, lbl in [("type", 95, "TYPE"), ("title", 280, "NAME / LAB ID"), ("sub", 280, "DETAILS"), ("key_id", 0, "")]:
+            tree.heading(c, text=lbl)
+            tree.column(c, width=w, stretch=(w > 0))
+        tree["displaycolumns"] = ("type", "title", "sub")
+        tree.pack(fill="both", expand=True, padx=14, pady=12)
+
+        def run_search(*_):
+            for i in tree.get_children():
+                tree.delete(i)
+            q = v_q.get().strip()
+            if not q:
+                return
+            res = global_search(q)
+            for o in res["orders"]:
+                tree.insert("", "end", values=("ORDER", f"{o['lab_no']} - {o['patient_name']}", f"Ref: {o['ref_by']} | {o['status']} | Rs. {o['total_fee']}", f"order:{o['id']}"))
+            for d in res["doctors"]:
+                tree.insert("", "end", values=("DOCTOR", d["name"], f"{d['specialty'] or 'Physician'} | {d['clinic_name'] or ''} | {d['phone'] or ''}", f"doc:{d['id']}"))
+            for t in res["tests"]:
+                tree.insert("", "end", values=("TEST", f"{t['test_code']} - {t['test_name']}", f"{t['category']} | Rs. {t['fee']}", f"test:{t['id']}"))
+
+        v_q.trace_add("write", run_search)
+        run_search()
+
+        def jump(_e=None):
+            sel = tree.selection()
+            if not sel:
+                return
+            key_str = tree.item(sel[0], "values")[3]
+            kind, rid = key_str.split(":", 1)
+            win.destroy()
+            if kind == "order":
+                self.load_order_for_results(int(rid))
+                self.switch_page("results")
+            elif kind == "doc":
+                self.switch_page("doctors")
+                self._select_doctor_by_id(int(rid))
+            elif kind == "test":
+                self.switch_page("tests")
+
+        tree.bind("<Double-1>", jump)
+        HoverButton(win, text="Jump to Selected Item", command=jump, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(pady=(0, 12))
 
     def logout(self):
         self.sound.play("click")
@@ -428,66 +622,111 @@ class LabSoftwareApp(tk.Tk):
     def build_dashboard_tab(self):
         tab = self.pages["dashboard"]
 
-        kpi_row = tk.Frame(tab, bg=COLORS["bg_canvas"])
-        kpi_row.pack(fill="x", pady=(0, 12))
-        self.kpi_labels = {}
-        kpi_defs = [
-            ("net", "Net Billing", COLORS["navy"]),
-            ("collected", "Cash Collected", COLORS["green"]),
-            ("due", "Pending Balance", COLORS["amber"]),
-            ("orders", "Diagnostic Orders", COLORS["teal"]),
-        ]
-        for idx, (k, title, accent) in enumerate(kpi_defs):
-            card = GlassCard(kpi_row, padx=16, pady=12)
-            card.pack(side="left", fill="both", expand=True, padx=(0 if idx == 0 else 10, 0))
-            tk.Label(card, text=title, font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_soft"]).pack(anchor="w")
-            val_lbl = tk.Label(card, text="0", font=("Consolas", 18, "bold"), bg=COLORS["card_bg"], fg=accent)
-            val_lbl.pack(anchor="w", pady=(4, 2))
-            sub_lbl = tk.Label(card, text="", font=("Segoe UI", 8), bg=COLORS["card_bg"], fg=COLORS["text_muted"])
-            sub_lbl.pack(anchor="w")
-            self.kpi_labels[k] = (val_lbl, sub_lbl)
+        # Left main column + Right Calendar/Activity Rail (matching Screenshot 4!)
+        dash_main = tk.Frame(tab, bg=COLORS["bg_canvas"])
+        dash_main.pack(side="left", fill="both", expand=True, padx=(0, 12))
 
-        # Charts Row
-        charts_row = tk.Frame(tab, bg=COLORS["bg_canvas"])
+        dash_rail = tk.Frame(tab, bg=COLORS["bg_canvas"], width=305)
+        dash_rail.pack(side="right", fill="y")
+        dash_rail.pack_propagate(False)
+
+        # Row 1: 4 Dark Glowing Hero Cards
+        hero_row = tk.Frame(dash_main, bg=COLORS["bg_canvas"])
+        hero_row.pack(fill="x", pady=(0, 12))
+
+        self.hero_billing = HeroGlowCard(hero_row, title="Total Net Billing", accent="#22D3EE", has_ring=True, height=120)
+        self.hero_billing.pack(side="left", fill="both", expand=True, padx=(0, 8))
+
+        self.hero_patients = HeroGlowCard(hero_row, title="Patients & Orders", accent="#10B981", has_ring=False, height=120)
+        self.hero_patients.pack(side="left", fill="both", expand=True, padx=4)
+
+        self.hero_collected = HeroGlowCard(hero_row, title="Cash Collected", accent="#38BDF8", has_ring=False, height=120)
+        self.hero_collected.pack(side="left", fill="both", expand=True, padx=4)
+
+        self.hero_delivered = HeroGlowCard(hero_row, title="Results Delivered", accent="#F59E0B", has_ring=False, height=120)
+        self.hero_delivered.pack(side="left", fill="both", expand=True, padx=(8, 0))
+
+        # Row 2: Live Moving-Average Spline Chart + Capsule Test Distribution
+        charts_row = tk.Frame(dash_main, bg=COLORS["bg_canvas"])
         charts_row.pack(fill="x", pady=(0, 12))
 
-        rev_card = GlassCard(charts_row, title="Billing & Collection Trend", subtitle="Net billed vs. received cash across reporting dates")
+        rev_card = GlassCard(
+            charts_row,
+            title="Live Revenue & Moving Average Wave",
+            subtitle="Animated spline area trend with rolling moving average & hover inspection",
+            accent=COLORS["cyan"],
+            padx=14,
+            pady=10,
+        )
         rev_card.pack(side="left", fill="both", expand=True, padx=(0, 10))
-        self.cv_rev_chart = tk.Canvas(rev_card, height=210, bg="#FFFFFF", highlightthickness=0)
-        self.cv_rev_chart.pack(fill="x", expand=True)
+        self.cv_spline = LiveSplineChart(rev_card, height=230)
+        self.cv_spline.pack(fill="both", expand=True)
 
-        right_col = tk.Frame(charts_row, bg=COLORS["bg_canvas"], width=410)
-        right_col.pack(side="right", fill="y")
-        right_col.pack_propagate(False)
+        cat_card = GlassCard(
+            charts_row,
+            title="Test Distribution",
+            subtitle="Department volume",
+            accent=COLORS["green"],
+            padx=12,
+            pady=10,
+        )
+        cat_card.pack(side="right", fill="y")
+        self.cv_capsules = CapsuleBarChart(cat_card, width=320, height=230)
+        self.cv_capsules.pack(fill="both", expand=True)
 
-        target_card = GlassCard(right_col, title="Monthly Revenue Target", padx=14, pady=10)
-        target_card.pack(fill="x", pady=(0, 10))
-        self.cv_target = tk.Canvas(target_card, height=54, bg="#FFFFFF", highlightthickness=0)
-        self.cv_target.pack(fill="x")
+        # Row 3: Donut Status + Recent Orders
+        bottom_row = tk.Frame(dash_main, bg=COLORS["bg_canvas"])
+        bottom_row.pack(fill="both", expand=True)
 
-        cat_card = GlassCard(right_col, title="Department Test Volume", padx=14, pady=10)
-        cat_card.pack(fill="both", expand=True)
-        self.cv_cats = tk.Canvas(cat_card, height=160, bg="#FFFFFF", highlightthickness=0)
-        self.cv_cats.pack(fill="both", expand=True)
+        donut_card = GlassCard(bottom_row, title="Clinical Status Mix", accent=COLORS["navy"], padx=12, pady=10)
+        donut_card.pack(side="left", fill="y", padx=(0, 10))
+        self.cv_donut = DonutStatCanvas(donut_card, width=290, height=165)
+        self.cv_donut.pack(fill="both", expand=True)
 
-        # Recent Orders Table
-        recent_card = GlassCard(tab, title="Recent Laboratory Orders (Double-Click to Enter Results)")
-        recent_card.pack(fill="both", expand=True)
+        recent_card = GlassCard(bottom_row, title="Recent Laboratory Orders (Double-Click for Results)", padx=12, pady=10)
+        recent_card.pack(side="right", fill="both", expand=True)
         cols = ("id", "lab_no", "date", "patient", "ref", "net", "status")
         self.tree_dash_recent = ttk.Treeview(recent_card, columns=cols, show="headings", height=6)
         for c, w, lbl in [
-            ("id", 45, "ID"),
-            ("lab_no", 85, "LAB ID"),
-            ("date", 105, "DATE"),
-            ("patient", 230, "PATIENT"),
-            ("ref", 180, "REFERRED BY"),
-            ("net", 100, "NET FEE"),
-            ("status", 100, "STATUS"),
+            ("id", 40, "ID"),
+            ("lab_no", 78, "LAB ID"),
+            ("date", 96, "DATE"),
+            ("patient", 180, "PATIENT"),
+            ("ref", 150, "DOCTOR"),
+            ("net", 88, "NET FEE"),
+            ("status", 90, "STATUS"),
         ]:
             self.tree_dash_recent.heading(c, text=lbl)
             self.tree_dash_recent.column(c, width=w)
         self.tree_dash_recent.pack(fill="both", expand=True)
         self.tree_dash_recent.bind("<Double-1>", lambda _e: self._open_recent_order())
+
+        # Right Rail: Mini Calendar + Top Referring Doctors + Live Activity Feed
+        cal_card = GlassCard(dash_rail, title="Diagnostic Calendar", subtitle="Click a date to filter orders", accent=COLORS["cyan"], padx=12, pady=10)
+        cal_card.pack(fill="x", pady=(0, 10))
+        self.cal_widget = MiniCalendarWidget(cal_card, on_select_date=self._on_calendar_date_click)
+        self.cal_widget.pack(fill="x")
+
+        doc_card = GlassCard(dash_rail, title="Top Referring Doctors", accent=COLORS["teal"], padx=12, pady=10)
+        doc_card.pack(fill="x", pady=(0, 10))
+        self.frm_top_docs = tk.Frame(doc_card, bg="#FFFFFF")
+        self.frm_top_docs.pack(fill="x")
+
+        act_card = GlassCard(dash_rail, title="Live Activity Feed", accent=COLORS["purple"], padx=12, pady=10)
+        act_card.pack(fill="both", expand=True)
+        self.frm_activity = tk.Frame(act_card, bg="#FFFFFF")
+        self.frm_activity.pack(fill="both", expand=True)
+
+    def _on_calendar_date_click(self, date_str):
+        self.sound.play("click")
+        self.var_hist_search.set("")
+        self.switch_page("history")
+        # Highlight orders matching date in search if any exist, otherwise show info
+        conn = get_conn()
+        cnt = conn.execute("SELECT COUNT(*) AS c FROM lab_orders WHERE reporting_date = ? OR collection_date = ?", (date_str, date_str)).fetchone()["c"]
+        conn.close()
+        if cnt > 0:
+            messagebox.showinfo("Calendar Filter", f"{date_str} ko {cnt} laboratory orders record hue hain. Reports History khul gayi hai.")
 
     def _open_recent_order(self):
         sel = self.tree_dash_recent.selection()
@@ -499,17 +738,42 @@ class LabSoftwareApp(tk.Tk):
 
     def refresh_dashboard(self):
         m = get_dashboard_metrics()
-        self.kpi_labels["net"][0].configure(text=f"Rs. {m['net_billing']:,.0f}")
-        self.kpi_labels["net"][1].configure(text=f"Gross Rs. {m['gross']:,.0f} | Disc Rs. {m['discount']:,.0f}")
+        self.hero_billing.set_data(
+            m["net_billing"],
+            prefix="Rs. ",
+            subtitle=f"Target: Rs. {m['monthly_target']:,.0f}",
+            badge_text=f"{m['target_pct']}% GOAL",
+            ring_pct=m["target_pct"],
+        )
+        self.hero_patients.set_data(
+            m["total_orders"],
+            subtitle=f"{m['unique_patients']} unique | {m['active_doctors']} doctors",
+            badge_text=f"{m['tests_count']} TESTS",
+        )
+        self.hero_collected.set_data(
+            m["collected"],
+            prefix="Rs. ",
+            subtitle=f"Due: Rs. {m['pending_due']:,.0f}",
+            badge_text="CASH IN",
+        )
+        self.hero_delivered.set_data(
+            m["delivered_pct"],
+            suffix="%",
+            subtitle=f"{m['completed']} done | {m['pending']} pending",
+            badge_text=f"{m['abnormal_flags']} FLAGS",
+        )
 
-        self.kpi_labels["collected"][0].configure(text=f"Rs. {m['collected']:,.0f}")
-        self.kpi_labels["collected"][1].configure(text="Total received cash")
-
-        self.kpi_labels["due"][0].configure(text=f"Rs. {m['pending_due']:,.0f}")
-        self.kpi_labels["due"][1].configure(text="Outstanding receivable")
-
-        self.kpi_labels["orders"][0].configure(text=f"{m['total_orders']}")
-        self.kpi_labels["orders"][1].configure(text=f"{m['completed']} completed | {m['pending']} pending")
+        self.cv_spline.set_data(m["trend"])
+        self.cv_capsules.set_data(m["categories"])
+        self.cv_donut.set_data(
+            [
+                ("Completed", m["completed"], COLORS["green"]),
+                ("Pending", m["pending"], COLORS["amber"]),
+                ("Flagged", m["abnormal_flags"], COLORS["red"]),
+            ],
+            center_val=m["total_orders"],
+            center_lbl="Total Orders",
+        )
 
         for item in self.tree_dash_recent.get_children():
             self.tree_dash_recent.delete(item)
@@ -521,18 +785,33 @@ class LabSoftwareApp(tk.Tk):
                 values=(o["id"], o["lab_no"], o["reporting_date"], o["patient_name"], o["ref_by"], f"Rs. {net:,.0f}", o["status"]),
             )
 
-        self.after(60, lambda: self._render_dashboard_canvases(m))
+        self.cal_widget.set_order_dates(m["dates_with_orders"])
 
-    def _render_dashboard_canvases(self, m):
-        draw_target_gauge(self.cv_target, m["net_billing"], m["monthly_target"])
-        draw_revenue_chart(self.cv_rev_chart, m["trend"])
-        draw_category_bars(self.cv_cats, m["categories"])
+        for w in self.frm_top_docs.winfo_children():
+            w.destroy()
+        for idx, td in enumerate(m["top_doctors"][:4], start=1):
+            row = tk.Frame(self.frm_top_docs, bg="#F8FBFE", pady=4, padx=6)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text=f"{idx}. {td['name'][:20]}", font=("Segoe UI", 8, "bold"), bg="#F8FBFE", fg=COLORS["navy"]).pack(side="left")
+            tk.Label(row, text=f"{td['count']} | Rs. {td['revenue']:,.0f}", font=("Consolas", 8, "bold"), bg="#F8FBFE", fg=COLORS["teal"]).pack(side="right")
+
+        for w in self.frm_activity.winfo_children():
+            w.destroy()
+        for act in m["activities"][:5]:
+            arow = tk.Frame(self.frm_activity, bg="#FFFFFF", pady=3)
+            arow.pack(fill="x", pady=1)
+            dot_col = COLORS["green"] if act["action_type"] in ("result", "payment") else (COLORS["cyan"] if act["action_type"] == "booking" else COLORS["purple"])
+            tk.Label(arow, text="●", font=("Segoe UI", 9), bg="#FFFFFF", fg=dot_col).pack(side="left", padx=(0, 6))
+            txtf = tk.Frame(arow, bg="#FFFFFF")
+            txtf.pack(side="left", fill="x", expand=True)
+            tk.Label(txtf, text=act["title"][:34], font=("Segoe UI", 8, "bold"), bg="#FFFFFF", fg=COLORS["text_dark"]).pack(anchor="w")
+            tk.Label(txtf, text=f"{act['detail'][:36]}  ({str(act['created_at'])[-8:]})", font=("Segoe UI", 7), bg="#FFFFFF", fg=COLORS["text_soft"]).pack(anchor="w")
 
     # ---------------- TAB 1: BOOKING & BILLING ----------------
     def build_booking_tab(self):
         tab = self.pages["booking"]
 
-        left = GlassCard(tab, title="Patient Details", subtitle="Clinical intake & specimen metadata", padx=16, pady=14)
+        left = GlassCard(tab, title="Patient Intake & Specimen", subtitle="Enter patient demographics & referring doctor", accent=COLORS["cyan"], padx=16, pady=14)
         left.pack(side="left", fill="y", padx=(0, 12))
 
         today_str = datetime.now().strftime("%d-%m-%Y")
@@ -552,37 +831,51 @@ class LabSoftwareApp(tk.Tk):
         fields = [
             ("Lab ID No:", self.var_lab_no),
             ("Patient Name *:", self.var_pname),
-            ("Age (e.g. 4Yrs / 03 Days):", self.var_age),
-            ("Phone:", self.var_phone),
+            ("Age (e.g. 25 Yrs):", self.var_age),
+            ("Phone / WhatsApp:", self.var_phone),
             ("Collection Date:", self.var_col_date),
             ("Reporting Date:", self.var_rep_date),
         ]
         for r, (lbl, var) in enumerate(fields):
             tk.Label(form, text=lbl, font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).grid(row=r, column=0, sticky="w", pady=6)
-            ttk.Entry(form, textvariable=var, width=26).grid(row=r, column=1, pady=6, padx=(8, 0))
+            ttk.Entry(form, textvariable=var, width=25).grid(row=r, column=1, pady=6, padx=(8, 0), sticky="ew")
 
         tk.Label(form, text="Gender:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).grid(row=6, column=0, sticky="w", pady=6)
-        ttk.Combobox(form, textvariable=self.var_gender, values=["Male", "Female", "Child"], width=24).grid(row=6, column=1, pady=6, padx=(8, 0))
+        ttk.Combobox(form, textvariable=self.var_gender, values=["Male", "Female", "Child"], width=23).grid(row=6, column=1, pady=6, padx=(8, 0), sticky="ew")
 
         tk.Label(form, text="Specimen:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).grid(row=7, column=0, sticky="w", pady=6)
-        ttk.Combobox(form, textvariable=self.var_spec, values=["Blood", "Urine", "Stool", "Semen", "Sputum", "Pus"], width=24).grid(row=7, column=1, pady=6, padx=(8, 0))
+        ttk.Combobox(form, textvariable=self.var_spec, values=["Blood", "Urine", "Stool", "Semen", "Sputum", "Pus", "Swab"], width=23).grid(row=7, column=1, pady=6, padx=(8, 0), sticky="ew")
 
         tk.Label(form, text="Referred By Doctor:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).grid(row=8, column=0, sticky="w", pady=6)
-        self.cmb_doctors = ttk.Combobox(form, textvariable=self.var_ref, width=24)
-        self.cmb_doctors.grid(row=8, column=1, pady=6, padx=(8, 0))
+        doc_pick_frm = tk.Frame(form, bg=COLORS["card_bg"])
+        doc_pick_frm.grid(row=8, column=1, pady=6, padx=(8, 0), sticky="ew")
+        self.cmb_doctors = ttk.Combobox(doc_pick_frm, textvariable=self.var_ref, width=19)
+        self.cmb_doctors.pack(side="left", fill="x", expand=True)
+        tk.Button(
+            doc_pick_frm,
+            text="+ Dr",
+            bg=COLORS["teal"],
+            fg="#FFFFFF",
+            font=("Segoe UI", 8, "bold"),
+            relief="flat",
+            padx=8,
+            pady=4,
+            cursor="hand2",
+            command=self.open_quick_add_doctor_modal,
+        ).pack(side="left", padx=(6, 0))
         self.reload_doctors()
 
         right = tk.Frame(tab, bg=COLORS["bg_canvas"])
         right.pack(side="right", fill="both", expand=True)
 
-        top_r = GlassCard(right, title="Select Tests for Patient (Double-Click to Add)", padx=14, pady=12)
+        top_r = GlassCard(right, title="Select Diagnostic Tests (Double-Click to Add)", padx=14, pady=12)
         top_r.pack(fill="both", expand=True)
 
         search_row = tk.Frame(top_r, bg=COLORS["card_bg"])
         search_row.pack(fill="x", pady=(0, 6))
         tk.Label(search_row, text="Search Test:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).pack(side="left", padx=(0, 8))
         self.var_test_search = tk.StringVar()
-        self.var_test_search.trace_add("write", lambda *a: self.filter_booking_tests())
+        self.var_test_search.trace_add("write", lambda *_a: self.filter_booking_tests())
         ttk.Entry(search_row, textvariable=self.var_test_search, width=36).pack(side="left")
         HoverButton(search_row, text="+ Add Selected", command=self.add_test_to_order, bg=COLORS["teal"], hover_bg="#0369A1", pady=5, sound=self.sound).pack(side="right")
 
@@ -591,14 +884,14 @@ class LabSoftwareApp(tk.Tk):
             self.tree_avail_tests.heading(col, text=col.upper())
             self.tree_avail_tests.column(col, width=w)
         self.tree_avail_tests.pack(fill="x")
-        self.tree_avail_tests.bind("<Double-1>", lambda e: self.add_test_to_order())
+        self.tree_avail_tests.bind("<Double-1>", lambda _e: self.add_test_to_order())
 
         self.tree_chosen = ttk.Treeview(top_r, columns=("id", "name", "fee"), show="headings", height=5)
         for col, w, lbl in [("id", 45, "ID"), ("name", 320, "SELECTED TEST"), ("fee", 110, "CHARGES (RS.)")]:
             self.tree_chosen.heading(col, text=lbl)
             self.tree_chosen.column(col, width=w)
         self.tree_chosen.pack(fill="x", pady=(8, 4))
-        self.tree_chosen.bind("<<TreeviewSelect>>", lambda e: self.on_select_chosen_test())
+        self.tree_chosen.bind("<<TreeviewSelect>>", lambda _e: self.on_select_chosen_test())
 
         edit_fee_row = tk.Frame(top_r, bg=COLORS["card_bg"])
         edit_fee_row.pack(fill="x", pady=4)
@@ -610,10 +903,10 @@ class LabSoftwareApp(tk.Tk):
         self.var_item_fee = tk.StringVar(value="0")
         ent_item_fee = ttk.Entry(edit_fee_row, textvariable=self.var_item_fee, width=10)
         ent_item_fee.pack(side="left", padx=4)
-        ent_item_fee.bind("<Return>", lambda e: self.update_chosen_test_fee())
+        ent_item_fee.bind("<Return>", lambda _e: self.update_chosen_test_fee())
         HoverButton(edit_fee_row, text="Update Rate", command=self.update_chosen_test_fee, bg=COLORS["navy_mid"], hover_bg=COLORS["navy"], font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="left", padx=4)
 
-        bill = GlassCard(right, title="Billing, Discount & Save", padx=14, pady=12)
+        bill = GlassCard(right, title="Billing, Discount & Save", accent=COLORS["green"], padx=14, pady=12)
         bill.pack(fill="x", pady=(10, 0))
         bill_grid = tk.Frame(bill, bg=COLORS["card_bg"])
         bill_grid.pack(fill="x")
@@ -648,11 +941,8 @@ class LabSoftwareApp(tk.Tk):
             if not self._user_edited_paid:
                 self.var_paid.set(f"{net:.0f}")
 
-        def on_paid_type(*_):
-            self._user_edited_paid = True
-
         self.var_disc.trace_add("write", on_disc_or_total_change)
-        ent_paid.bind("<KeyRelease>", on_paid_type)
+        ent_paid.bind("<KeyRelease>", lambda _e: setattr(self, "_user_edited_paid", True))
         self._recalc_billing = on_disc_or_total_change
 
         btn_row = tk.Frame(bill, bg=COLORS["card_bg"])
@@ -661,6 +951,52 @@ class LabSoftwareApp(tk.Tk):
         HoverButton(btn_row, text="Save & Print Receipt", command=lambda: self.save_order(print_slip=True), bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="right")
 
         self.filter_booking_tests()
+
+    def open_quick_add_doctor_modal(self):
+        self.sound.play("click")
+        win = tk.Toplevel(self)
+        win.title("Quick Add Referring Doctor")
+        win.geometry("420x360")
+        win.configure(bg="#FFFFFF")
+        win.transient(self)
+
+        hdr = tk.Frame(win, bg=COLORS["navy_deep"], padx=16, pady=10)
+        hdr.pack(fill="x")
+        tk.Label(hdr, text="Add New Referring Doctor", font=("Segoe UI", 11, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
+
+        frm = tk.Frame(win, bg="#FFFFFF", padx=18, pady=14)
+        frm.pack(fill="both", expand=True)
+        vn = tk.StringVar()
+        vq = tk.StringVar(value="MBBS")
+        vs = tk.StringVar()
+        vc = tk.StringVar()
+        vp = tk.StringVar()
+        vcm = tk.StringVar(value="10")
+
+        for r, (lbl, var) in enumerate([
+            ("Doctor Name *:", vn),
+            ("Qualification:", vq),
+            ("Specialty:", vs),
+            ("Clinic / Hospital:", vc),
+            ("Phone:", vp),
+            ("Commission (%):", vcm),
+        ]):
+            tk.Label(frm, text=lbl, font=("Segoe UI", 9, "bold"), bg="#FFFFFF").grid(row=r, column=0, sticky="w", pady=5)
+            ttk.Entry(frm, textvariable=var, width=28).grid(row=r, column=1, pady=5, padx=8)
+
+        def save_q():
+            try:
+                save_doctor_record(None, vn.get(), vs.get(), vp.get(), qualification=vq.get(), clinic_name=vc.get(), commission_pct=float(vcm.get() or 0), actor=self.current_user["username"])
+                self.reload_doctors()
+                self.var_ref.set(vn.get().strip())
+                self.refresh_doctors_table()
+                self.sound.play("success")
+                win.destroy()
+            except Exception as ex:
+                self.sound.play("error")
+                messagebox.showerror("Error", str(ex), parent=win)
+
+        HoverButton(frm, text="Save & Select Doctor", command=save_q, bg=COLORS["teal"], hover_bg=COLORS["navy_mid"], sound=self.sound).grid(row=7, column=1, sticky="e", pady=12)
 
     def reload_doctors(self):
         conn = get_conn()
@@ -676,7 +1012,7 @@ class LabSoftwareApp(tk.Tk):
         rows = conn.execute("SELECT id, test_code, test_name, category, fee FROM test_catalog ORDER BY test_name").fetchall()
         conn.close()
         for r in rows:
-            if q in r["test_name"].lower() or q in (r["test_code"] or "").lower():
+            if q in r["test_name"].lower() or q in (r["test_code"] or "").lower() or q in (r["category"] or "").lower():
                 self.tree_avail_tests.insert("", "end", values=(r["id"], r["test_code"], r["test_name"], r["category"], r["fee"]))
 
     def add_test_to_order(self):
@@ -709,7 +1045,7 @@ class LabSoftwareApp(tk.Tk):
     def update_chosen_test_fee(self):
         sel = self.tree_chosen.selection()
         if not sel:
-            messagebox.showwarning("Select Test", "Pehle neeche selected tests list mein se koi test select karein.")
+            messagebox.showwarning("Select Test", "Pehle selected tests list mein se koi test select karein.")
             return
         tid = int(self.tree_chosen.item(sel[0], "values")[0])
         try:
@@ -741,10 +1077,11 @@ class LabSoftwareApp(tk.Tk):
             messagebox.showwarning("Missing Info", "Patient ka naam aur kam az kam 1 test select karein.")
             return
 
+        lab_no_val = self.var_lab_no.get().strip()
+        ref = self.var_ref.get().strip() or "Self"
         conn = get_conn()
         cur = conn.cursor()
-        ref = self.var_ref.get().strip() or "Self"
-        cur.execute("INSERT OR IGNORE INTO doctors (name) VALUES (?)", (ref,))
+        cur.execute("INSERT OR IGNORE INTO doctors (name, status, created_at) VALUES (?, 'Active', ?)", (ref, datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
         cur.execute(
             """
             INSERT INTO lab_orders (lab_no, patient_name, age_text, gender, phone, ref_by, specimen,
@@ -752,7 +1089,7 @@ class LabSoftwareApp(tk.Tk):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
             """,
             (
-                self.var_lab_no.get().strip(),
+                lab_no_val,
                 pname,
                 self.var_age.get().strip(),
                 self.var_gender.get().strip(),
@@ -796,6 +1133,7 @@ class LabSoftwareApp(tk.Tk):
         conn.commit()
         conn.close()
 
+        log_activity("booking", f"New Booking: {lab_no_val} - {pname}", f"{len(self.selected_tests)} tests | Ref: {ref}", self.current_user["username"])
         self.sound.play("success")
         saved_items = list(self.selected_tests)
         self.selected_tests = []
@@ -804,9 +1142,11 @@ class LabSoftwareApp(tk.Tk):
         self.var_item_fee.set("0")
         self.refresh_chosen_tests()
         self.var_pname.set("")
+        self.var_phone.set("")
         self.var_lab_no.set(next_lab_no())
         self.reload_doctors()
         self.refresh_history()
+        self._update_alerts_badge()
 
         if print_slip:
             slip_path = os.path.join(REPORTS_DIR, f"Receipt_{order_id}.pdf")
@@ -820,7 +1160,7 @@ class LabSoftwareApp(tk.Tk):
     def build_results_tab(self):
         tab = self.pages["results"]
 
-        top_card = GlassCard(tab, padx=16, pady=12)
+        top_card = GlassCard(tab, accent=COLORS["cyan"], padx=16, pady=12)
         top_card.pack(fill="x", pady=(0, 10))
         top = tk.Frame(top_card, bg=COLORS["card_bg"])
         top.pack(fill="x")
@@ -835,7 +1175,11 @@ class LabSoftwareApp(tk.Tk):
         self.lbl_res_header.pack(side="left")
 
         HoverButton(top, text="Save & Generate PDF Report", command=self.save_and_print_report, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="right", padx=(8, 0))
-        HoverButton(top, text="Save Results Only", command=self.save_results_only, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="right")
+        HoverButton(top, text="Save Results Only", command=self.save_results_only, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="right", padx=(8, 0))
+        HoverButton(top, text="Copy WhatsApp Summary", command=self.copy_whatsapp_summary, bg="#16A34A", hover_bg="#15803D", sound=self.sound).pack(side="right")
+
+        self.lbl_res_progress = tk.Label(top_card, text="Entry Progress: 0 / 0 parameters filled", font=("Consolas", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["teal"])
+        self.lbl_res_progress.pack(anchor="w", pady=(8, 0))
 
         form_card = GlassCard(tab, padx=12, pady=12)
         form_card.pack(fill="both", expand=True)
@@ -843,11 +1187,17 @@ class LabSoftwareApp(tk.Tk):
         canvas = tk.Canvas(form_card, bg="#FFFFFF", highlightthickness=0)
         scrollbar = ttk.Scrollbar(form_card, orient="vertical", command=canvas.yview)
         self.res_form_frame = tk.Frame(canvas, bg="#FFFFFF", padx=10, pady=8)
-        self.res_form_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        self.res_form_frame.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=self.res_form_frame, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+    def _update_result_progress(self):
+        tot = len(self.result_entries)
+        filled = sum(1 for v, _f in self.result_entries.values() if v.get().strip())
+        abn = sum(1 for _v, f in self.result_entries.values() if f.get().strip() in ("HIGH", "LOW", "ABNORMAL"))
+        self.lbl_res_progress.configure(text=f"Entry Progress: {filled} / {tot} parameters filled   |   Flagged Alerts: {abn}")
 
     def load_order_for_results(self, order_id):
         self.current_result_order_id = order_id
@@ -875,7 +1225,7 @@ class LabSoftwareApp(tk.Tk):
 
         headers = ["Parameter", "Result Value", "Unit", "Normal Range", "Flag"]
         for c, h in enumerate(headers):
-            tk.Label(self.res_form_frame, text=h, font=("Segoe UI", 9, "bold"), bg="#F1F5F9", fg=COLORS["navy"], padx=10, pady=6).grid(row=0, column=c, padx=4, pady=4, sticky="ew")
+            tk.Label(self.res_form_frame, text=h, font=("Segoe UI", 9, "bold"), bg="#E6EFF6", fg=COLORS["navy"], padx=10, pady=7).grid(row=0, column=c, padx=4, pady=4, sticky="ew")
 
         grid_row = 1
         last_test_id = None
@@ -888,10 +1238,10 @@ class LabSoftwareApp(tk.Tk):
                     self.res_form_frame,
                     text=f"  {r['test_name']}",
                     font=("Segoe UI", 10, "bold"),
-                    bg="#E0F2FE",
+                    bg="#E0F7FA",
                     fg=COLORS["navy"],
                     anchor="w",
-                    pady=5,
+                    pady=6,
                 ).grid(row=grid_row, column=0, columnspan=5, padx=4, pady=(10, 4), sticky="ew")
                 grid_row += 1
 
@@ -921,15 +1271,49 @@ class LabSoftwareApp(tk.Tk):
                         f.set("")
                 except ValueError:
                     pass
+                self._update_result_progress()
 
             var_val.trace_add("write", auto_flag)
+            var_flag.trace_add("write", lambda *_: self._update_result_progress())
             self.result_entries[r["id"]] = (var_val, var_flag)
             grid_row += 1
 
         for i, w_ent in enumerate(entry_widgets):
             if i + 1 < len(entry_widgets):
                 nxt = entry_widgets[i + 1]
-                w_ent.bind("<Return>", lambda e, target=nxt: (target.focus_set(), "break"))
+                w_ent.bind("<Return>", lambda _e, target=nxt: (target.focus_set(), "break"))
+
+        self._update_result_progress()
+
+    def copy_whatsapp_summary(self):
+        if not self.current_result_order_id:
+            return
+        conn = get_conn()
+        o = conn.execute("SELECT * FROM lab_orders WHERE id = ?", (self.current_result_order_id,)).fetchone()
+        s = conn.execute("SELECT lab_name, phone FROM lab_settings WHERE id = 1").fetchone()
+        res_rows = conn.execute("SELECT test_name, param_name, result_value, unit, flag FROM order_results WHERE order_id = ? ORDER BY test_id, sort_order", (self.current_result_order_id,)).fetchall()
+        conn.close()
+        if not o:
+            return
+        net = max(0.0, float(o["total_fee"] or 0) - float(o["discount"] or 0))
+        due = max(0.0, net - float(o["paid_amount"] or 0))
+        lines = [
+            f"*{s['lab_name']}*",
+            f"Lab ID: {o['lab_no']} | Date: {o['reporting_date']}",
+            f"Patient: {o['patient_name']} ({o['age_text']}/{o['gender']})",
+            f"Ref By: {o['ref_by']} | Status: {o['status']}",
+            "",
+        ]
+        for r in res_rows:
+            val = r["result_value"] or "Pending"
+            fl = f" [{r['flag']}]" if r["flag"] else ""
+            lines.append(f"- {r['param_name']}: {val} {r['unit'] or ''}{fl}".strip())
+        lines.append("")
+        lines.append(f"Net Fee: Rs. {net:,.0f} | Paid: Rs. {float(o['paid_amount'] or 0):,.0f} | Due: Rs. {due:,.0f}")
+        self.clipboard_clear()
+        self.clipboard_append("\n".join(lines))
+        self.sound.play("success")
+        messagebox.showinfo("Copied for WhatsApp", "Patient report summary clipboard par copy ho gaya hai! Ab WhatsApp mein paste karein.")
 
     def save_results_only(self):
         if not self.current_result_order_id:
@@ -939,9 +1323,13 @@ class LabSoftwareApp(tk.Tk):
         for res_id, (v_val, v_flag) in self.result_entries.items():
             cur.execute("UPDATE order_results SET result_value = ?, flag = ? WHERE id = ?", (v_val.get().strip(), v_flag.get().strip(), res_id))
         cur.execute("UPDATE lab_orders SET status = 'Completed' WHERE id = ?", (self.current_result_order_id,))
+        o = cur.execute("SELECT lab_no, patient_name FROM lab_orders WHERE id = ?", (self.current_result_order_id,)).fetchone()
         conn.commit()
         conn.close()
+        if o:
+            log_activity("result", f"Results Saved: {o['lab_no']}", o["patient_name"], self.current_user["username"])
         self.refresh_history()
+        self._update_alerts_badge()
         self.sound.play("success")
         messagebox.showinfo("Saved", "Results save ho gaye hain!")
 
@@ -953,23 +1341,174 @@ class LabSoftwareApp(tk.Tk):
         generate_lab_report_pdf(self.current_result_order_id, pdf_path)
         open_file(pdf_path)
 
-    # ---------------- TAB 3: HISTORY & CASH ----------------
+    # ---------------- TAB 3: PATIENTS & PENDING DUES COLLECTOR ----------------
+    def build_patients_tab(self):
+        tab = self.pages["patients"]
+
+        top_card = GlassCard(tab, title="Patients Directory & Balance Recovery", subtitle="View grouped patient visits, outstanding dues, collect balance, or re-book", accent=COLORS["teal"], padx=16, pady=12)
+        top_card.pack(fill="x", pady=(0, 10))
+        bar = tk.Frame(top_card, bg=COLORS["card_bg"])
+        bar.pack(fill="x")
+
+        self.var_pat_search = tk.StringVar()
+        self.var_pat_dues_only = tk.IntVar(value=0)
+        self.var_pat_search.trace_add("write", lambda *_a: self.refresh_patients_table())
+
+        tk.Label(bar, text="Search Patient / Phone / Lab ID:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).pack(side="left")
+        ttk.Entry(bar, textvariable=self.var_pat_search, width=28).pack(side="left", padx=8)
+        ttk.Checkbutton(bar, text="Show Pending Dues Only", variable=self.var_pat_dues_only, command=self.refresh_patients_table).pack(side="left", padx=8)
+
+        HoverButton(bar, text="Collect Due Payment", command=self.open_collect_payment_for_patient, bg="#16A34A", hover_bg="#15803D", sound=self.sound).pack(side="right", padx=(6, 0))
+        HoverButton(bar, text="Open Latest Results", command=self.open_selected_patient_order, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="right", padx=(6, 0))
+        HoverButton(bar, text="Re-Book Patient", command=self.rebook_selected_patient, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="right")
+
+        tbl_card = GlassCard(tab, padx=12, pady=12)
+        tbl_card.pack(fill="both", expand=True)
+        cols = ("latest_id", "name", "phone", "age_sex", "visits", "last_visit", "ref_by", "billed", "paid", "due")
+        self.tree_patients = ttk.Treeview(tbl_card, columns=cols, show="headings")
+        for c, w, lbl in [
+            ("latest_id", 48, "ID"),
+            ("name", 200, "PATIENT NAME"),
+            ("phone", 120, "PHONE"),
+            ("age_sex", 100, "AGE / SEX"),
+            ("visits", 65, "VISITS"),
+            ("last_visit", 100, "LAST VISIT"),
+            ("ref_by", 160, "LAST DOCTOR"),
+            ("billed", 100, "TOTAL BILLED"),
+            ("paid", 100, "PAID"),
+            ("due", 100, "PENDING DUE"),
+        ]:
+            self.tree_patients.heading(c, text=lbl)
+            self.tree_patients.column(c, width=w)
+        self.tree_patients.pack(fill="both", expand=True)
+        self.tree_patients.bind("<Double-1>", lambda _e: self.open_selected_patient_order())
+        self.refresh_patients_table()
+
+    def refresh_patients_table(self):
+        for i in self.tree_patients.get_children():
+            self.tree_patients.delete(i)
+        rows = get_patients_summary(self.var_pat_search.get(), bool(self.var_pat_dues_only.get()))
+        for p in rows:
+            self.tree_patients.insert(
+                "",
+                "end",
+                values=(
+                    p["latest_order_id"],
+                    p["patient_name"],
+                    p["phone"],
+                    f"{p['age_text']} / {p['gender']}",
+                    p["visits"],
+                    p["last_visit"],
+                    p["ref_by"],
+                    f"Rs. {p['total_billed']:,.0f}",
+                    f"Rs. {p['total_paid']:,.0f}",
+                    f"Rs. {p['pending_due']:,.0f}",
+                ),
+            )
+
+    def open_selected_patient_order(self):
+        sel = self.tree_patients.selection()
+        if not sel:
+            return
+        oid = int(self.tree_patients.item(sel[0], "values")[0])
+        self.load_order_for_results(oid)
+        self.switch_page("results")
+
+    def rebook_selected_patient(self):
+        sel = self.tree_patients.selection()
+        if not sel:
+            return
+        vals = self.tree_patients.item(sel[0], "values")
+        age_sex = str(vals[3]).split("/")
+        self.var_pname.set(vals[1])
+        self.var_phone.set("" if vals[2] == "-" else vals[2])
+        if len(age_sex) >= 1:
+            self.var_age.set(age_sex[0].strip())
+        if len(age_sex) >= 2:
+            self.var_gender.set(age_sex[1].strip())
+        self.var_ref.set(vals[6])
+        self.switch_page("booking")
+
+    def open_collect_payment_for_patient(self):
+        sel = self.tree_patients.selection()
+        if not sel:
+            messagebox.showwarning("Select Patient", "Pehle list mein se koi patient select karein.")
+            return
+        oid = int(self.tree_patients.item(sel[0], "values")[0])
+        self._open_payment_dialog(oid)
+
+    def _open_payment_dialog(self, order_id):
+        conn = get_conn()
+        o = conn.execute("SELECT * FROM lab_orders WHERE id = ?", (int(order_id),)).fetchone()
+        conn.close()
+        if not o:
+            return
+        tot = float(o["total_fee"] or 0)
+        disc = float(o["discount"] or 0)
+        paid = float(o["paid_amount"] or 0)
+        net = max(0.0, tot - disc)
+        due = max(0.0, net - paid)
+
+        win = tk.Toplevel(self)
+        win.title(f"Collect Payment - {o['lab_no']}")
+        win.geometry("400x300")
+        win.configure(bg="#FFFFFF")
+        win.transient(self)
+
+        hdr = tk.Frame(win, bg=COLORS["navy_deep"], padx=16, pady=10)
+        hdr.pack(fill="x")
+        tk.Label(hdr, text=f"Payment Collection: {o['patient_name']}", font=("Segoe UI", 11, "bold"), bg=COLORS["navy_deep"], fg="#FFFFFF").pack(anchor="w")
+        tk.Label(hdr, text=f"Lab ID: {o['lab_no']} | Net: Rs. {net:,.0f} | Current Due: Rs. {due:,.0f}", font=("Segoe UI", 8), bg=COLORS["navy_deep"], fg="#67E8F9").pack(anchor="w")
+
+        frm = tk.Frame(win, bg="#FFFFFF", padx=18, pady=16)
+        frm.pack(fill="both", expand=True)
+        v_disc = tk.StringVar(value=f"{disc:.0f}")
+        v_add = tk.StringVar(value=f"{due:.0f}")
+
+        tk.Label(frm, text="Total Fee:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF").grid(row=0, column=0, sticky="w", pady=5)
+        tk.Label(frm, text=f"Rs. {tot:,.0f}", font=("Consolas", 10, "bold"), bg="#FFFFFF", fg=COLORS["navy"]).grid(row=0, column=1, sticky="w", padx=8)
+
+        tk.Label(frm, text="Discount (Rs.):", font=("Segoe UI", 9, "bold"), bg="#FFFFFF").grid(row=1, column=0, sticky="w", pady=5)
+        ttk.Entry(frm, textvariable=v_disc, width=18).grid(row=1, column=1, pady=5, padx=8)
+
+        tk.Label(frm, text="Receive Cash Now:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF").grid(row=2, column=0, sticky="w", pady=5)
+        ttk.Entry(frm, textvariable=v_add, width=18).grid(row=2, column=1, pady=5, padx=8)
+
+        def save_pay():
+            try:
+                rem = record_order_payment(order_id, float(v_add.get() or 0), float(v_disc.get() or 0), actor=self.current_user["username"])
+                self.refresh_patients_table()
+                self.refresh_history()
+                self._update_alerts_badge()
+                self.sound.play("success")
+                win.destroy()
+                messagebox.showinfo("Payment Saved", f"Payment record ho gayi! Remaining Due: Rs. {rem:,.0f}")
+            except Exception as ex:
+                self.sound.play("error")
+                messagebox.showerror("Error", str(ex), parent=win)
+
+        HoverButton(frm, text="Save Payment", command=save_pay, bg="#16A34A", hover_bg="#15803D", sound=self.sound).grid(row=4, column=1, sticky="e", pady=14)
+
+    # ---------------- TAB 4: HISTORY & CASH ----------------
     def build_history_tab(self):
         tab = self.pages["history"]
 
-        top_card = GlassCard(tab, padx=16, pady=12)
+        top_card = GlassCard(tab, accent=COLORS["navy"], padx=16, pady=12)
         top_card.pack(fill="x", pady=(0, 10))
         top = tk.Frame(top_card, bg=COLORS["card_bg"])
         top.pack(fill="x")
 
         self.var_hist_search = tk.StringVar()
-        self.var_hist_search.trace_add("write", lambda *a: self.refresh_history())
+        self.var_hist_search.trace_add("write", lambda *_a: self.refresh_history())
         tk.Label(top, text="Search (Name / Lab ID / Doctor):", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).pack(side="left")
-        ttk.Entry(top, textvariable=self.var_hist_search, width=28).pack(side="left", padx=8)
+        ttk.Entry(top, textvariable=self.var_hist_search, width=25).pack(side="left", padx=8)
 
-        HoverButton(top, text="Open / Edit Results", command=self.open_selected_history, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="left", padx=4)
-        HoverButton(top, text="Print PDF Report", command=self.print_selected_history, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="left", padx=4)
-        HoverButton(top, text="Backup Database", command=self.do_backup, bg="#334155", hover_bg="#1E293B", sound=self.sound).pack(side="right")
+        HoverButton(top, text="Open / Edit Results", command=self.open_selected_history, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="Print PDF Report", command=self.print_selected_history, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="80mm Receipt", command=self.print_selected_receipt, bg="#0F766E", hover_bg="#115E59", sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="Collect Due", command=self.collect_selected_history_due, bg="#16A34A", hover_bg="#15803D", sound=self.sound).pack(side="left", padx=3)
+        HoverButton(top, text="Export CSV", command=self.export_history_csv, bg="#475569", hover_bg="#334155", sound=self.sound).pack(side="right", padx=(4, 0))
+        HoverButton(top, text="Backup DB", command=self.do_backup, bg="#1E293B", hover_bg="#0F172A", sound=self.sound).pack(side="right")
 
         self.lbl_cash_summary = tk.Label(top_card, text="", font=("Consolas", 10, "bold"), bg=COLORS["card_bg"], fg=COLORS["navy"])
         self.lbl_cash_summary.pack(anchor="w", pady=(10, 0))
@@ -982,7 +1521,7 @@ class LabSoftwareApp(tk.Tk):
             self.tree_hist.heading(c, text=c.upper())
             self.tree_hist.column(c, width=w)
         self.tree_hist.pack(fill="both", expand=True)
-        self.tree_hist.bind("<Double-1>", lambda e: self.open_selected_history())
+        self.tree_hist.bind("<Double-1>", lambda _e: self.open_selected_history())
         self.refresh_history()
 
     def refresh_history(self):
@@ -994,7 +1533,8 @@ class LabSoftwareApp(tk.Tk):
         conn.close()
         tot_sale, tot_paid = 0.0, 0.0
         for r in rows:
-            tot_sale += float(r["total_fee"] or 0) - float(r["discount"] or 0)
+            net = max(0.0, float(r["total_fee"] or 0) - float(r["discount"] or 0))
+            tot_sale += net
             tot_paid += float(r["paid_amount"] or 0)
             if q in r["patient_name"].lower() or q in r["lab_no"].lower() or q in (r["ref_by"] or "").lower():
                 self.tree_hist.insert(
@@ -1006,7 +1546,7 @@ class LabSoftwareApp(tk.Tk):
                         r["reporting_date"],
                         r["patient_name"],
                         r["ref_by"],
-                        r["total_fee"],
+                        f"{net:.0f}",
                         r["paid_amount"],
                         r["status"],
                         r["created_by"] or "",
@@ -1033,23 +1573,55 @@ class LabSoftwareApp(tk.Tk):
         generate_lab_report_pdf(oid, pdf_path)
         open_file(pdf_path)
 
+    def print_selected_receipt(self):
+        sel = self.tree_hist.selection()
+        if not sel:
+            return
+        oid = int(self.tree_hist.item(sel[0], "values")[0])
+        slip_path = os.path.join(REPORTS_DIR, f"Receipt_{oid}.pdf")
+        generate_receipt_pdf(oid, slip_path)
+        open_file(slip_path)
+
+    def collect_selected_history_due(self):
+        sel = self.tree_hist.selection()
+        if not sel:
+            messagebox.showwarning("Select Order", "Pehle history table mein se koi order select karein.")
+            return
+        oid = int(self.tree_hist.item(sel[0], "values")[0])
+        self._open_payment_dialog(oid)
+
+    def export_history_csv(self):
+        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV Files", "*.csv")], initialfile=f"Pathology_Ledger_{datetime.now().strftime('%Y%m%d')}.csv")
+        if not path:
+            return
+        conn = get_conn()
+        rows = conn.execute("SELECT * FROM lab_orders ORDER BY id DESC").fetchall()
+        conn.close()
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["ID", "Lab No", "Patient", "Age", "Gender", "Phone", "Doctor", "Specimen", "Collection Date", "Reporting Date", "Gross Fee", "Discount", "Paid", "Status"])
+            for r in rows:
+                w.writerow([r["id"], r["lab_no"], r["patient_name"], r["age_text"], r["gender"], r["phone"], r["ref_by"], r["specimen"], r["collection_date"], r["reporting_date"], r["total_fee"], r["discount"], r["paid_amount"], r["status"]])
+        self.sound.play("success")
+        messagebox.showinfo("Exported", f"Ledger CSV save ho gaya:\n{path}")
+
     def do_backup(self):
         dest = backup_database()
         self.sound.play("success")
         messagebox.showinfo("Backup Done", f"Database safely backed up to:\n{dest}")
 
-    # ---------------- TAB 4: ADD / EDIT TESTS & RANGES ----------------
+    # ---------------- TAB 5: TEST CATALOG ----------------
     def build_tests_tab(self):
         tab = self.pages["tests"]
 
-        left = GlassCard(tab, title="All Lab Tests (Click to Edit)", padx=12, pady=12)
+        left = GlassCard(tab, title="All Lab Tests (Click to Edit)", accent=COLORS["teal"], padx=12, pady=12)
         left.pack(side="left", fill="y", padx=(0, 12))
         self.tree_all_tests = ttk.Treeview(left, columns=("id", "code", "name", "fee"), show="headings", height=18)
         for c, w in [("id", 40), ("code", 85), ("name", 210), ("fee", 65)]:
             self.tree_all_tests.heading(c, text=c.upper())
             self.tree_all_tests.column(c, width=w)
         self.tree_all_tests.pack(fill="both", expand=True)
-        self.tree_all_tests.bind("<<TreeviewSelect>>", lambda e: self.load_test_editor())
+        self.tree_all_tests.bind("<<TreeviewSelect>>", lambda _e: self.load_test_editor())
         if self.is_admin:
             HoverButton(left, text="+ Create New Test", command=self.clear_test_editor, bg=COLORS["teal"], hover_bg="#0369A1", sound=self.sound).pack(fill="x", pady=(8, 0))
 
@@ -1201,12 +1773,254 @@ class LabSoftwareApp(tk.Tk):
         self.sound.play("success")
         messagebox.showinfo("Saved", f"Test '{name}' save ho gaya!")
 
-    # ---------------- TAB 5: EDITABLE LAB BRANDING ----------------
+    # ---------------- TAB 6: FULL REFERRING DOCTORS CRM & PROFILING ----------------
+    def build_doctors_tab(self):
+        tab = self.pages["doctors"]
+
+        left = GlassCard(tab, title="Doctors & Professionals Directory", subtitle="Search, filter & click any doctor to open full profile", accent=COLORS["cyan"], padx=12, pady=12)
+        left.pack(side="left", fill="both", expand=True, padx=(0, 12))
+
+        fbar = tk.Frame(left, bg=COLORS["card_bg"])
+        fbar.pack(fill="x", pady=(0, 8))
+        self.var_doc_search = tk.StringVar()
+        self.var_doc_status_filter = tk.StringVar(value="All")
+        self.var_doc_search.trace_add("write", lambda *_a: self.refresh_doctors_table())
+        ttk.Entry(fbar, textvariable=self.var_doc_search, width=22).pack(side="left", padx=(0, 6))
+        cmb_st = ttk.Combobox(fbar, textvariable=self.var_doc_status_filter, values=["All", "Active", "VIP", "On Leave"], width=10, state="readonly")
+        cmb_st.pack(side="left")
+        cmb_st.bind("<<ComboboxSelected>>", lambda _e: self.refresh_doctors_table())
+
+        HoverButton(fbar, text="+ New Doctor", command=self.clear_doctor_form, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).pack(side="right")
+
+        cols = ("id", "name", "specialty", "clinic", "refs", "billed", "comm", "status")
+        self.tree_doctors = ttk.Treeview(left, columns=cols, show="headings", height=16)
+        for c, w, lbl in [
+            ("id", 38, "ID"),
+            ("name", 170, "DOCTOR NAME"),
+            ("specialty", 125, "SPECIALTY"),
+            ("clinic", 135, "CLINIC / HOSPITAL"),
+            ("refs", 55, "REFS"),
+            ("billed", 90, "BILLED"),
+            ("comm", 85, "COMM."),
+            ("status", 70, "STATUS"),
+        ]:
+            self.tree_doctors.heading(c, text=lbl)
+            self.tree_doctors.column(c, width=w)
+        self.tree_doctors.pack(fill="both", expand=True)
+        self.tree_doctors.bind("<<TreeviewSelect>>", lambda _e: self.select_doctor_row())
+
+        bot = tk.Frame(left, bg=COLORS["card_bg"], pady=6)
+        bot.pack(fill="x")
+        HoverButton(bot, text="Export Doctors CSV", command=self.export_doctors_csv, bg="#334155", hover_bg="#1E293B", font=("Segoe UI", 8, "bold"), pady=4, sound=self.sound).pack(side="left")
+        HoverButton(bot, text="Delete Selected", command=self.delete_doctor_item, bg="#DC2626", hover_bg="#B91C1C", font=("Segoe UI", 8, "bold"), pady=4, sound=self.sound).pack(side="right")
+
+        # Right Column: Profile Analytics Card + Full Editor + Referred Orders
+        right_col = tk.Frame(tab, bg=COLORS["bg_canvas"], width=480)
+        right_col.pack(side="right", fill="y")
+        right_col.pack_propagate(False)
+
+        self.doc_profile_hero = HeroGlowCard(right_col, title="Selected Doctor Profile & Commission", accent="#22D3EE", has_ring=False, height=112)
+        self.doc_profile_hero.pack(fill="x", pady=(0, 10))
+        self.doc_profile_hero.set_data(0, prefix="Rs. ", subtitle="Select a doctor on the left to inspect referrals", badge_text="0 REFS")
+
+        editor = GlassCard(right_col, title="Doctor Profile Setup / Editor", accent=COLORS["navy"], padx=14, pady=10)
+        editor.pack(fill="x", pady=(0, 10))
+
+        self.edit_doc_id = None
+        self.vd_name = tk.StringVar()
+        self.vd_qual = tk.StringVar()
+        self.vd_spec = tk.StringVar()
+        self.vd_clinic = tk.StringVar()
+        self.vd_city = tk.StringVar()
+        self.vd_phone = tk.StringVar()
+        self.vd_email = tk.StringVar()
+        self.vd_pmdc = tk.StringVar()
+        self.vd_comm = tk.StringVar(value="10")
+        self.vd_status = tk.StringVar(value="Active")
+        self.vd_notes = tk.StringVar()
+
+        eg = tk.Frame(editor, bg=COLORS["card_bg"])
+        eg.pack(fill="x")
+        fields = [
+            ("Doctor Name *:", self.vd_name, "Qualification:", self.vd_qual),
+            ("Specialty:", self.vd_spec, "Clinic / Hospital:", self.vd_clinic),
+            ("Phone:", self.vd_phone, "City:", self.vd_city),
+            ("PMDC / Reg No:", self.vd_pmdc, "Email:", self.vd_email),
+            ("Commission (%):", self.vd_comm, "Notes:", self.vd_notes),
+        ]
+        for r, (l1, v1, l2, v2) in enumerate(fields):
+            tk.Label(eg, text=l1, font=("Segoe UI", 8, "bold"), bg=COLORS["card_bg"]).grid(row=r, column=0, sticky="w", pady=3)
+            ttk.Entry(eg, textvariable=v1, width=20).grid(row=r, column=1, pady=3, padx=(4, 10))
+            tk.Label(eg, text=l2, font=("Segoe UI", 8, "bold"), bg=COLORS["card_bg"]).grid(row=r, column=2, sticky="w", pady=3)
+            ttk.Entry(eg, textvariable=v2, width=20).grid(row=r, column=3, pady=3, padx=(4, 0))
+
+        tk.Label(eg, text="Status:", font=("Segoe UI", 8, "bold"), bg=COLORS["card_bg"]).grid(row=5, column=0, sticky="w", pady=4)
+        ttk.Combobox(eg, textvariable=self.vd_status, values=["Active", "VIP", "On Leave"], width=18, state="readonly").grid(row=5, column=1, pady=4, padx=(4, 10))
+
+        ebtns = tk.Frame(eg, bg=COLORS["card_bg"])
+        ebtns.grid(row=5, column=2, columnspan=2, sticky="e", pady=4)
+        HoverButton(ebtns, text="Save Doctor Profile", command=self.save_doctor_item, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], font=("Segoe UI", 8, "bold"), padx=12, pady=5, sound=self.sound).pack(side="right", padx=(6, 0))
+        HoverButton(ebtns, text="Clear", command=self.clear_doctor_form, bg="#64748B", hover_bg="#475569", font=("Segoe UI", 8, "bold"), padx=10, pady=5, sound=self.sound).pack(side="right")
+
+        ref_card = GlassCard(right_col, title="Referred Patients History (Double-Click to Open)", padx=12, pady=10)
+        ref_card.pack(fill="both", expand=True)
+        self.tree_doc_orders = ttk.Treeview(ref_card, columns=("id", "lab_no", "date", "patient", "net", "status"), show="headings", height=6)
+        for c, w, lbl in [("id", 35, "ID"), ("lab_no", 70, "LAB"), ("date", 85, "DATE"), ("patient", 130, "PATIENT"), ("net", 70, "FEE"), ("status", 70, "STATUS")]:
+            self.tree_doc_orders.heading(c, text=lbl)
+            self.tree_doc_orders.column(c, width=w)
+        self.tree_doc_orders.pack(fill="both", expand=True)
+        self.tree_doc_orders.bind("<Double-1>", lambda _e: self._open_doctor_order())
+
+        self.refresh_doctors_table()
+
+    def _open_doctor_order(self):
+        sel = self.tree_doc_orders.selection()
+        if not sel:
+            return
+        oid = int(self.tree_doc_orders.item(sel[0], "values")[0])
+        self.load_order_for_results(oid)
+        self.switch_page("results")
+
+    def _select_doctor_by_id(self, doc_id):
+        self.refresh_doctors_table()
+        for item in self.tree_doctors.get_children():
+            vals = self.tree_doctors.item(item, "values")
+            if int(vals[0]) == int(doc_id):
+                self.tree_doctors.selection_set(item)
+                self.tree_doctors.see(item)
+                self.select_doctor_row()
+                break
+
+    def refresh_doctors_table(self):
+        for i in self.tree_doctors.get_children():
+            self.tree_doctors.delete(i)
+        rows = get_all_doctors(self.var_doc_search.get(), self.var_doc_status_filter.get())
+        for d in rows:
+            self.tree_doctors.insert(
+                "",
+                "end",
+                values=(
+                    d["id"],
+                    d["name"],
+                    d["specialty"] or "-",
+                    d["clinic_name"] or "-",
+                    d["referral_count"],
+                    f"Rs. {d['total_billed']:,.0f}",
+                    f"Rs. {d['commission_earned']:,.0f}",
+                    d["status"] or "Active",
+                ),
+            )
+        self.reload_doctors()
+
+    def clear_doctor_form(self):
+        self.edit_doc_id = None
+        self.vd_name.set("")
+        self.vd_qual.set("")
+        self.vd_spec.set("")
+        self.vd_clinic.set("")
+        self.vd_city.set("")
+        self.vd_phone.set("")
+        self.vd_email.set("")
+        self.vd_pmdc.set("")
+        self.vd_comm.set("10")
+        self.vd_status.set("Active")
+        self.vd_notes.set("")
+        for i in self.tree_doc_orders.get_children():
+            self.tree_doc_orders.delete(i)
+        self.doc_profile_hero.set_data(0, prefix="Rs. ", subtitle="Creating new doctor profile", badge_text="NEW")
+
+    def select_doctor_row(self):
+        sel = self.tree_doctors.selection()
+        if not sel:
+            return
+        did = int(self.tree_doctors.item(sel[0], "values")[0])
+        prof = get_doctor_profile(did)
+        if not prof:
+            return
+        self.edit_doc_id = did
+        self.vd_name.set(prof.get("name") or "")
+        self.vd_qual.set(prof.get("qualification") or "")
+        self.vd_spec.set(prof.get("specialty") or "")
+        self.vd_clinic.set(prof.get("clinic_name") or "")
+        self.vd_city.set(prof.get("city") or "")
+        self.vd_phone.set(prof.get("phone") or "")
+        self.vd_email.set(prof.get("email") or "")
+        self.vd_pmdc.set(prof.get("pmdc_no") or "")
+        self.vd_comm.set(str(prof.get("commission_pct") or 0))
+        self.vd_status.set(prof.get("status") or "Active")
+        self.vd_notes.set(prof.get("notes") or "")
+
+        self.doc_profile_hero.set_data(
+            prof["commission_earned"],
+            prefix="Rs. ",
+            subtitle=f"{prof['name']} | Billed: Rs. {prof['total_billed']:,.0f} ({prof.get('commission_pct', 0)}%)",
+            badge_text=f"{prof['referral_count']} REFS",
+        )
+
+        for i in self.tree_doc_orders.get_children():
+            self.tree_doc_orders.delete(i)
+        for o in prof["orders"]:
+            net = max(0.0, float(o.get("total_fee") or 0) - float(o.get("discount") or 0))
+            self.tree_doc_orders.insert("", "end", values=(o["id"], o["lab_no"], o["reporting_date"], o["patient_name"], f"Rs. {net:,.0f}", o["status"]))
+
+    def save_doctor_item(self):
+        try:
+            save_doctor_record(
+                self.edit_doc_id,
+                self.vd_name.get(),
+                self.vd_spec.get(),
+                self.vd_phone.get(),
+                qualification=self.vd_qual.get(),
+                clinic_name=self.vd_clinic.get(),
+                city=self.vd_city.get(),
+                email=self.vd_email.get(),
+                pmdc_no=self.vd_pmdc.get(),
+                commission_pct=float(self.vd_comm.get() or 0),
+                status=self.vd_status.get(),
+                notes=self.vd_notes.get(),
+                actor=self.current_user["username"],
+            )
+            self.refresh_doctors_table()
+            self.sound.play("success")
+            messagebox.showinfo("Saved", "Doctor ka mukammal profile save/update ho gaya hai!")
+        except Exception as ex:
+            self.sound.play("error")
+            messagebox.showerror("Error", str(ex))
+
+    def delete_doctor_item(self):
+        sel = self.tree_doctors.selection()
+        if not sel:
+            return
+        did = int(self.tree_doctors.item(sel[0], "values")[0])
+        try:
+            delete_doctor_record(did, actor=self.current_user["username"])
+            self.clear_doctor_form()
+            self.refresh_doctors_table()
+            self.sound.play("success")
+        except Exception as ex:
+            self.sound.play("error")
+            messagebox.showwarning("Notice", str(ex))
+
+    def export_doctors_csv(self):
+        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV Files", "*.csv")], initialfile=f"Doctors_Commission_Report_{datetime.now().strftime('%Y%m%d')}.csv")
+        if not path:
+            return
+        rows = get_all_doctors()
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["ID", "Doctor Name", "Qualification", "Specialty", "Clinic", "City", "Phone", "PMDC No", "Commission %", "Referrals", "Total Billed", "Commission Earned", "Status"])
+            for d in rows:
+                w.writerow([d["id"], d["name"], d.get("qualification", ""), d.get("specialty", ""), d.get("clinic_name", ""), d.get("city", ""), d.get("phone", ""), d.get("pmdc_no", ""), d.get("commission_pct", 0), d["referral_count"], d["total_billed"], d["commission_earned"], d.get("status", "Active")])
+        self.sound.play("success")
+        messagebox.showinfo("Exported", f"Doctors report save ho gaya:\n{path}")
+
+    # ---------------- TAB 7: LAB BRANDING & MASTER SETUP DIAGNOSTICS ----------------
     def build_settings_tab(self):
         tab = self.pages["settings"]
-        card = GlassCard(tab, title="Lab Name, Logo, Address, Letterhead & Signers", padx=18, pady=16)
-        card.pack(fill="both", expand=True)
-        frm = tk.Frame(card, bg=COLORS["card_bg"])
+
+        left = GlassCard(tab, title="Lab Name, Logo, Address, Letterhead & Signers", accent=COLORS["navy"], padx=18, pady=14)
+        left.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        frm = tk.Frame(left, bg=COLORS["card_bg"])
         frm.pack(fill="both", expand=True)
 
         conn = get_conn()
@@ -1229,16 +2043,16 @@ class LabSoftwareApp(tk.Tk):
             ("Address:", self.vs_addr),
             ("Phone / WhatsApp:", self.vs_phone),
             ("Logo Image Path:", self.vs_logo),
-            ("Report Footer / Promo Note:", self.vs_note),
-            ("Top Margin (mm) for Pre-printed Pad:", self.vs_top_margin),
-            ("Monthly Revenue Target (Rs.):", self.vs_target),
+            ("Report Footer Note:", self.vs_note),
+            ("Top Margin (mm):", self.vs_top_margin),
+            ("Monthly Target (Rs.):", self.vs_target),
         ]
         for idx, (lbl, var) in enumerate(rows):
-            tk.Label(frm, text=lbl, font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).grid(row=idx, column=0, sticky="w", pady=5)
-            ttk.Entry(frm, textvariable=var, width=58).grid(row=idx, column=1, pady=5, padx=8)
+            tk.Label(frm, text=lbl, font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"]).grid(row=idx, column=0, sticky="w", pady=4)
+            ttk.Entry(frm, textvariable=var, width=46).grid(row=idx, column=1, pady=4, padx=8)
 
-        HoverButton(frm, text="Browse Logo...", command=self.browse_logo, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), padx=10, pady=5, sound=self.sound).grid(row=4, column=2, padx=4)
-        ttk.Checkbutton(frm, text="Print Digital Letterhead Header (Uncheck if printing on pre-printed lab pad)", variable=self.vs_show_hdr).grid(row=8, column=1, sticky="w", pady=6)
+        HoverButton(frm, text="Browse...", command=self.browse_logo, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), padx=10, pady=4, sound=self.sound).grid(row=4, column=2, padx=4)
+        ttk.Checkbutton(frm, text="Print Digital Letterhead Header", variable=self.vs_show_hdr).grid(row=8, column=1, sticky="w", pady=6)
 
         signers = json.loads(s.get("signers_json") or "[]")
         while len(signers) < 3:
@@ -1250,14 +2064,78 @@ class LabSoftwareApp(tk.Tk):
             sub.grid(row=9 + i, column=1, sticky="w", pady=4, padx=8)
             vn = tk.StringVar(value=signers[i].get("name", ""))
             vt = tk.StringVar(value=signers[i].get("title", "").replace("\n", " | "))
-            ttk.Entry(sub, textvariable=vn, width=25).pack(side="left", padx=(0, 6))
-            ttk.Entry(sub, textvariable=vt, width=32).pack(side="left")
+            ttk.Entry(sub, textvariable=vn, width=20).pack(side="left", padx=(0, 6))
+            ttk.Entry(sub, textvariable=vt, width=25).pack(side="left")
             self.signer_vars.append((vn, vt))
 
         if self.is_admin:
-            HoverButton(frm, text="SAVE LAB SETTINGS", command=self.save_lab_settings, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).grid(row=13, column=1, sticky="e", pady=14)
+            HoverButton(frm, text="SAVE LAB SETTINGS", command=self.save_lab_settings, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], sound=self.sound).grid(row=13, column=1, sticky="e", pady=12)
         else:
-            tk.Label(frm, text="Note: Sirf Admin lab settings change kar sakta hai.", fg="#DC2626", bg=COLORS["card_bg"]).grid(row=13, column=1, sticky="w", pady=14)
+            tk.Label(frm, text="Note: Sirf Admin lab settings change kar sakta hai.", fg="#DC2626", bg=COLORS["card_bg"]).grid(row=13, column=1, sticky="w", pady=12)
+
+        # Right Panel: Master System Health, Backup & Restore
+        right = GlassCard(tab, title="Master Setup Health & Backup", subtitle="Verify database integrity, PDF engine & restore backups", accent=COLORS["green"], padx=16, pady=14)
+        right.pack(side="right", fill="y")
+        self.txt_diag = tk.Text(right, width=40, height=18, font=("Consolas", 9), bg="#F8FBFE", fg=COLORS["text_dark"], relief="flat", padx=10, pady=10)
+        self.txt_diag.pack(fill="both", expand=True, pady=(0, 10))
+
+        dbtn = tk.Frame(right, bg=COLORS["card_bg"])
+        dbtn.pack(fill="x")
+        HoverButton(dbtn, text="Run Diagnostics", command=self.run_master_diagnostics, bg=COLORS["teal"], hover_bg="#0369A1", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x", pady=(0, 6))
+        HoverButton(dbtn, text="Create Full Backup", command=self.do_backup, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x", pady=(0, 6))
+        if self.is_admin:
+            HoverButton(dbtn, text="Restore From Backup (.db)", command=self.do_restore, bg="#D97706", hover_bg="#B45309", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(fill="x")
+
+        self.run_master_diagnostics(silent=True)
+
+    def run_master_diagnostics(self, silent=False):
+        d = get_system_diagnostics()
+        c = d["counts"]
+        lines = [
+            "PATHOLOGY LAB PRO - MASTER DIAGNOSTICS",
+            "======================================",
+            f"SQLite Integrity : {d['integrity'].upper()}",
+            f"Database Size    : {d['db_size_kb']} KB",
+            f"Backups Stored   : {d['backups_count']} files",
+            "",
+            "--- RECORD COUNTS ---",
+            f"Users            : {c['users']}",
+            f"Doctors CRM      : {c['doctors']}",
+            f"Test Catalog     : {c['test_catalog']}",
+            f"Test Parameters  : {c['test_parameters']}",
+            f"Lab Orders       : {c['lab_orders']}",
+            f"Result Rows      : {c['order_results']}",
+            f"License Keys     : {c['license_keys']}",
+            f"Activity Logs    : {c['activity_logs']}",
+            "",
+            f"DB Location:\n{d['db_path']}",
+        ]
+        self.txt_diag.configure(state="normal")
+        self.txt_diag.delete("1.0", "end")
+        self.txt_diag.insert("1.0", "\n".join(lines))
+        self.txt_diag.configure(state="disabled")
+        if not silent:
+            self.sound.play("success")
+            messagebox.showinfo("Master Diagnostics", f"System Integrity: {d['integrity'].upper()}\nSab modules 100% ready hain!")
+
+    def do_restore(self):
+        p = filedialog.askopenfilename(filetypes=[("SQLite Backup", "*.db")])
+        if not p:
+            return
+        if not messagebox.askyesno("Confirm Restore", "Current database ka automatic backup banakar selected file restore ki jayegi. Continue?"):
+            return
+        try:
+            restore_database(p)
+            self.refresh_dashboard()
+            self.refresh_history()
+            self.refresh_doctors_table()
+            self.reload_test_catalog_tree()
+            self.run_master_diagnostics(silent=True)
+            self.sound.play("success")
+            messagebox.showinfo("Restored", "Database successfully restore ho gaya!")
+        except Exception as ex:
+            self.sound.play("error")
+            messagebox.showerror("Restore Failed", str(ex))
 
     def browse_logo(self):
         p = filedialog.askopenfilename(filetypes=[("Image Files", "*.png *.jpg *.jpeg")])
@@ -1291,95 +2169,15 @@ class LabSoftwareApp(tk.Tk):
         )
         conn.commit()
         conn.close()
+        log_activity("settings", "Lab Branding Updated", self.vs_name.get().strip(), self.current_user["username"])
         self.sound.play("success")
         messagebox.showinfo("Updated", "Lab ka naam, logo, address aur signers update ho gaye hain!")
 
-    # ---------------- TAB 6: DOCTORS DIRECTORY ----------------
-    def build_doctors_tab(self):
-        tab = self.pages["doctors"]
-        frm = GlassCard(tab, title="Add / Edit Referring Doctors (Including Self)", padx=16, pady=14)
-        frm.pack(fill="both", expand=True)
-
-        self.edit_doc_id = None
-        self.vd_name = tk.StringVar()
-        self.vd_spec = tk.StringVar()
-        self.vd_phone = tk.StringVar()
-
-        edit_box = tk.Frame(frm, bg=COLORS["card_bg"])
-        edit_box.pack(fill="x", pady=(0, 10))
-        tk.Label(edit_box, text="Doctor / Ref Name:", bg=COLORS["card_bg"], font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-        ttk.Entry(edit_box, textvariable=self.vd_name, width=24).pack(side="left", padx=4)
-        tk.Label(edit_box, text="Specialty / Clinic:", bg=COLORS["card_bg"], font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-        ttk.Entry(edit_box, textvariable=self.vd_spec, width=22).pack(side="left", padx=4)
-        tk.Label(edit_box, text="Phone:", bg=COLORS["card_bg"], font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-        ttk.Entry(edit_box, textvariable=self.vd_phone, width=16).pack(side="left", padx=4)
-        HoverButton(edit_box, text="Save Doctor", command=self.save_doctor_item, bg=COLORS["navy"], hover_bg=COLORS["navy_mid"], font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="left", padx=6)
-        HoverButton(edit_box, text="Clear / New", command=self.clear_doctor_form, bg="#475569", hover_bg="#334155", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="left", padx=3)
-
-        self.tree_doctors = ttk.Treeview(frm, columns=("id", "name", "specialty", "phone"), show="headings", height=14)
-        for c, w, lbl in [("id", 50, "ID"), ("name", 260, "DOCTOR / REFERRED BY"), ("specialty", 240, "SPECIALTY"), ("phone", 160, "PHONE")]:
-            self.tree_doctors.heading(c, text=lbl)
-            self.tree_doctors.column(c, width=w)
-        self.tree_doctors.pack(fill="both", expand=True)
-        self.tree_doctors.bind("<<TreeviewSelect>>", lambda e: self.select_doctor_row())
-
-        bottom_bar = tk.Frame(frm, bg=COLORS["card_bg"], pady=8)
-        bottom_bar.pack(fill="x")
-        tk.Label(bottom_bar, text="Tip: Kisi doctor par click karke upar edit karein aur 'Save Doctor' dabayein.", bg=COLORS["card_bg"], fg=COLORS["text_muted"]).pack(side="left")
-        HoverButton(bottom_bar, text="Delete Selected Doctor", command=self.delete_doctor_item, bg="#DC2626", hover_bg="#B91C1C", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(side="right")
-        self.refresh_doctors_table()
-
-    def refresh_doctors_table(self):
-        for i in self.tree_doctors.get_children():
-            self.tree_doctors.delete(i)
-        for d in get_all_doctors():
-            self.tree_doctors.insert("", "end", values=(d["id"], d["name"], d["specialty"], d["phone"]))
-        self.reload_doctors()
-
-    def clear_doctor_form(self):
-        self.edit_doc_id = None
-        self.vd_name.set("")
-        self.vd_spec.set("")
-        self.vd_phone.set("")
-
-    def select_doctor_row(self):
-        sel = self.tree_doctors.selection()
-        if not sel:
-            return
-        vals = self.tree_doctors.item(sel[0], "values")
-        self.edit_doc_id = int(vals[0])
-        self.vd_name.set(vals[1])
-        self.vd_spec.set(vals[2])
-        self.vd_phone.set(vals[3])
-
-    def save_doctor_item(self):
-        try:
-            save_doctor_record(self.edit_doc_id, self.vd_name.get(), self.vd_spec.get(), self.vd_phone.get())
-            self.clear_doctor_form()
-            self.refresh_doctors_table()
-            self.sound.play("success")
-            messagebox.showinfo("Saved", "Doctor ki detail save/update ho gayi hai!")
-        except Exception as ex:
-            self.sound.play("error")
-            messagebox.showerror("Error", str(ex))
-
-    def delete_doctor_item(self):
-        sel = self.tree_doctors.selection()
-        if not sel:
-            return
-        did = int(self.tree_doctors.item(sel[0], "values")[0])
-        try:
-            delete_doctor_record(did)
-            self.clear_doctor_form()
-            self.refresh_doctors_table()
-        except Exception as ex:
-            messagebox.showwarning("Notice", str(ex))
-
-    # ---------------- TAB 7: USERS & SECRET KEYS (ADMIN ONLY) ----------------
+    # ---------------- TAB 8: USERS & SECRET KEYS (ADMIN ONLY) ----------------
     def build_users_tab(self):
         tab = self.pages["users"]
 
-        frm = GlassCard(tab, title="Staff Login IDs & Permissions", padx=16, pady=12)
+        frm = GlassCard(tab, title="Staff Login IDs & Permissions", accent=COLORS["navy"], padx=16, pady=12)
         frm.pack(fill="both", expand=True, pady=(0, 12))
 
         add_box = tk.Frame(frm, bg=COLORS["card_bg"])
@@ -1407,8 +2205,7 @@ class LabSoftwareApp(tk.Tk):
         HoverButton(frm, text="Delete Selected User", command=self.delete_selected_user, bg="#DC2626", hover_bg="#B91C1C", font=("Segoe UI", 8, "bold"), pady=5, sound=self.sound).pack(anchor="e", pady=(8, 0))
         self.refresh_users_tree()
 
-        # Integrated Quick License Key Panel
-        lic = GlassCard(tab, title="Access Keys Quick Manager (Synced with SecretKeyGenerator)", padx=16, pady=12)
+        lic = GlassCard(tab, title="Access Keys Quick Manager (Synced with SecretKeyGenerator)", accent=COLORS["cyan"], padx=16, pady=12)
         lic.pack(fill="both", expand=True)
 
         lrow = tk.Frame(lic, bg=COLORS["card_bg"])
@@ -1517,7 +2314,7 @@ def launch_app():
 
     SplashScreen(
         title_text="PATHOLOGY LAB PRO",
-        subtitle_text="Clinical Diagnostic & Reporting Suite",
+        subtitle_text="Master Clinical Diagnostic & Doctors CRM Suite",
         sound=sound,
         on_done=start_login,
     ).mainloop()

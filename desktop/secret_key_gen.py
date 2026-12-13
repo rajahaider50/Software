@@ -17,6 +17,8 @@ from ui_effects import (
     SplashScreen,
     HoverButton,
     GlassCard,
+    LivePulseCanvas,
+    HeroGlowCard,
     configure_modern_ttk_style,
     load_icon,
 )
@@ -65,12 +67,12 @@ class SecretKeyGeneratorApp(tk.Tk):
         self.sound = sound or SoundEngine()
         self._icons = {}
 
-        self.title("Pathology Lab Pro - Private Key Generator (Owner Only)")
-        w, h = 840, 540
+        self.title("Pathology Lab Pro - Private Key Generator (Master Owner Tool)")
+        w, h = 880, 620
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
         self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}")
-        self.minsize(760, 480)
+        self.minsize(800, 540)
         self.configure(bg=COLORS["bg_canvas"])
         configure_modern_ttk_style(self)
 
@@ -80,7 +82,7 @@ class SecretKeyGeneratorApp(tk.Tk):
         if emblem:
             tk.Label(header, image=emblem, bg=COLORS["navy_deep"]).pack(side="left", padx=(0, 12))
         htxt = tk.Frame(header, bg=COLORS["navy_deep"])
-        htxt.pack(side="left", fill="x")
+        htxt.pack(side="left", fill="x", expand=True)
         tk.Label(
             htxt,
             text="PRIVATE ACCESS KEY GENERATOR",
@@ -90,16 +92,25 @@ class SecretKeyGeneratorApp(tk.Tk):
         ).pack(anchor="w")
         tk.Label(
             htxt,
-            text="Owner-only access tool — time-limited keys automatically save into pathology_lab.db",
+            text="Owner-only license & security manager — synced directly with pathology_lab.db",
             font=("Segoe UI", 9),
             bg=COLORS["navy_deep"],
             fg="#67E8F9",
         ).pack(anchor="w", pady=(2, 0))
+        LivePulseCanvas(header, width=110, height=30, bg=COLORS["navy_deep"], line_color="#22D3EE").pack(side="right")
 
         body = tk.Frame(self, bg=COLORS["bg_canvas"], padx=18, pady=14)
         body.pack(fill="both", expand=True)
 
-        row1 = GlassCard(body, padx=14, pady=12)
+        # Animated Hero Stat Strip
+        kpis = tk.Frame(body, bg=COLORS["bg_canvas"])
+        kpis.pack(fill="x", pady=(0, 10))
+        self.card_total = HeroGlowCard(kpis, title="Total Keys Issued", accent="#22D3EE", has_ring=False, height=96)
+        self.card_total.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        self.card_active = HeroGlowCard(kpis, title="Active Valid Keys", accent="#10B981", has_ring=True, height=96)
+        self.card_active.pack(side="left", fill="both", expand=True, padx=(8, 0))
+
+        row1 = GlassCard(body, accent=COLORS["cyan"], padx=14, pady=12)
         row1.pack(fill="x", pady=(0, 10))
         r1 = tk.Frame(row1, bg=COLORS["card_bg"])
         r1.pack(fill="x")
@@ -148,7 +159,7 @@ class SecretKeyGeneratorApp(tk.Tk):
         tbl_wrap.pack(fill="both", expand=True)
 
         cols = ("id", "key", "label", "expires", "status")
-        self.tree = ttk.Treeview(tbl_wrap, columns=cols, show="headings", height=10)
+        self.tree = ttk.Treeview(tbl_wrap, columns=cols, show="headings", height=9)
         for col, w_col, title in [
             ("id", 50, "ID"),
             ("key", 210, "KEY"),
@@ -225,25 +236,32 @@ class SecretKeyGeneratorApp(tk.Tk):
         for item in self.tree.get_children():
             self.tree.delete(item)
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        for r in list_license_keys():
+        rows = list_license_keys()
+        active_cnt = 0
+        for r in rows:
             if not r["is_active"]:
                 status = "Disabled"
             elif r["expires_at"] < now_str:
                 status = "Expired"
             else:
                 status = "Active"
+                active_cnt += 1
             self.tree.insert(
                 "",
                 "end",
                 values=(r["id"], r["license_key"], r["label"] or "-", r["expires_at"], status),
             )
+        tot = len(rows)
+        pct = int(round((active_cnt / tot) * 100)) if tot > 0 else 0
+        self.card_total.set_data(tot, subtitle="Saved in pathology_lab.db", badge_text="SYNCED")
+        self.card_active.set_data(active_cnt, subtitle=f"{tot - active_cnt} inactive/expired", badge_text=f"{pct}% ACTIVE", ring_pct=pct)
 
 
 def launch_key_gen():
     sound = SoundEngine()
     SplashScreen(
         title_text="SECRET KEY GENERATOR",
-        subtitle_text="Owner Access & License Manager",
+        subtitle_text="Master Owner License & Access Manager",
         sound=sound,
         on_done=lambda: SecretKeyGeneratorApp(sound=sound).mainloop(),
     ).mainloop()

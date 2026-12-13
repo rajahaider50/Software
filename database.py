@@ -35,6 +35,12 @@ def hash_pw(password):
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
+def _ensure_column(cur, table_name, col_name, col_def):
+    cols = [r["name"] for r in cur.execute(f"PRAGMA table_info({table_name})").fetchall()]
+    if col_name not in cols:
+        cur.execute(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
+
+
 def init_db():
     conn = get_conn()
     cur = conn.cursor()
@@ -65,19 +71,37 @@ def init_db():
             monthly_target REAL DEFAULT 50000
         )
     """)
-
-    cols = [r["name"] for r in cur.execute("PRAGMA table_info(lab_settings)").fetchall()]
-    if "monthly_target" not in cols:
-        cur.execute("ALTER TABLE lab_settings ADD COLUMN monthly_target REAL DEFAULT 50000")
+    _ensure_column(cur, "lab_settings", "monthly_target", "REAL DEFAULT 50000")
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS doctors (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT UNIQUE NOT NULL,
-            specialty TEXT,
-            phone TEXT
+            specialty TEXT DEFAULT '',
+            phone TEXT DEFAULT '',
+            qualification TEXT DEFAULT '',
+            clinic_name TEXT DEFAULT '',
+            city TEXT DEFAULT '',
+            email TEXT DEFAULT '',
+            pmdc_no TEXT DEFAULT '',
+            commission_pct REAL DEFAULT 0,
+            status TEXT DEFAULT 'Active',
+            notes TEXT DEFAULT '',
+            created_at TEXT DEFAULT ''
         )
     """)
+    for cname, cdef in [
+        ("qualification", "TEXT DEFAULT ''"),
+        ("clinic_name", "TEXT DEFAULT ''"),
+        ("city", "TEXT DEFAULT ''"),
+        ("email", "TEXT DEFAULT ''"),
+        ("pmdc_no", "TEXT DEFAULT ''"),
+        ("commission_pct", "REAL DEFAULT 0"),
+        ("status", "TEXT DEFAULT 'Active'"),
+        ("notes", "TEXT DEFAULT ''"),
+        ("created_at", "TEXT DEFAULT ''"),
+    ]:
+        _ensure_column(cur, "doctors", cname, cdef)
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS test_catalog (
@@ -157,6 +181,17 @@ def init_db():
         )
     """)
 
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS activity_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            action_type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            detail TEXT DEFAULT '',
+            actor TEXT DEFAULT 'admin',
+            created_at TEXT NOT NULL
+        )
+    """)
+
     cur.execute(
         "INSERT OR IGNORE INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
         ("admin", "Lab Administrator", hash_pw("1234"), "Admin"),
@@ -193,19 +228,40 @@ def init_db():
     )
 
     default_doctors = [
-        "Self",
-        "Dr, M Jahan Zaib Sb",
-        "Dr, Ashfaq Khan Sb",
-        "Dr, Shohab Sb",
-        "Dr, M Eijaz Sb",
-        "Dr, Maria Asif",
-        "Dr, Abdul Mateen Sb",
-        "Dr, M Arif Sb",
-        "Dr, M Aijaz Sb",
-        "Dr, Marwa Qazi",
+        ("Self", "Walk-in / Direct Patient", "", "", "Self Referral", "", "", "", 0.0, "Active"),
+        ("Dr, M Jahan Zaib Sb", "General Medicine", "", "MBBS, FCPS", "City Medical Center", "", "", "", 10.0, "Active"),
+        ("Dr, Ashfaq Khan Sb", "Internal Medicine", "", "MBBS, MD", "Ashfaq Clinic", "", "", "", 10.0, "Active"),
+        ("Dr, Shohab Sb", "Family Physician", "", "MBBS", "Al-Shifa Clinic", "", "", "", 10.0, "Active"),
+        ("Dr, M Eijaz Sb", "General Physician", "", "MBBS, RMP", "Main Bazar Clinic", "", "", "", 10.0, "Active"),
+        ("Dr, Maria Asif", "Gynecology & Obs", "", "MBBS, FCPS", "Maternal Care Hospital", "", "", "", 12.0, "Active"),
+        ("Dr, Abdul Mateen Sb", "Consultant Physician", "", "MBBS, MCPS", "Mateen Health Hub", "", "", "", 10.0, "Active"),
+        ("Dr, M Arif Sb", "Pediatrics", "", "MBBS, DCH", "Children Care Clinic", "", "", "", 10.0, "Active"),
+        ("Dr, M Aijaz Sb", "General Surgery", "", "MBBS, MS", "Surgical Plaza", "", "", "", 10.0, "Active"),
+        ("Dr, Marwa Qazi", "Gynecology", "", "MBBS, MCPS", "Women Health Wing", "", "", "", 12.0, "Active"),
     ]
-    for d in default_doctors:
-        cur.execute("INSERT OR IGNORE INTO doctors (name) VALUES (?)", (d,))
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for name, spec, phone, qual, clinic, city, email, pmdc, comm, status in default_doctors:
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO doctors
+            (name, specialty, phone, qualification, clinic_name, city, email, pmdc_no, commission_pct, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (name, spec, phone, qual, clinic, city, email, pmdc, comm, status, now_str),
+        )
+        # Enrich blank fields on pre-existing seeded doctors without overwriting user edits
+        cur.execute(
+            """
+            UPDATE doctors
+            SET specialty = CASE WHEN COALESCE(specialty, '') = '' THEN ? ELSE specialty END,
+                qualification = CASE WHEN COALESCE(qualification, '') = '' THEN ? ELSE qualification END,
+                clinic_name = CASE WHEN COALESCE(clinic_name, '') = '' THEN ? ELSE clinic_name END,
+                commission_pct = CASE WHEN COALESCE(commission_pct, 0) = 0 THEN ? ELSE commission_pct END,
+                status = CASE WHEN COALESCE(status, '') = '' THEN ? ELSE status END
+            WHERE name = ?
+            """,
+            (spec, qual, clinic, comm, status, name),
+        )
 
     seed_tests = [
         ("ALT", "S.G.P.T / ALT", "Biochemistry", 500, "standard", "Results were performed with Quality control.", [
@@ -313,8 +369,36 @@ def init_db():
                     (tid, pname, unit, nr, mn, mx, idx),
                 )
 
+    # Backfill initial activity logs if empty
+    cnt_logs = cur.execute("SELECT COUNT(*) AS c FROM activity_logs").fetchone()["c"]
+    if cnt_logs == 0:
+        recent_o = cur.execute(
+            "SELECT lab_no, patient_name, status, ref_by, COALESCE(created_at, reporting_date) AS ts FROM lab_orders ORDER BY id DESC LIMIT 6"
+        ).fetchall()
+        for ro in reversed(recent_o):
+            act = "result" if ro["status"] == "Completed" else "booking"
+            ttl = f"{ro['lab_no']} - {ro['patient_name']}"
+            dtl = f"{ro['status']} | Ref: {ro['ref_by'] or 'Self'}"
+            cur.execute(
+                "INSERT INTO activity_logs (action_type, title, detail, actor, created_at) VALUES (?, ?, ?, ?, ?)",
+                (act, ttl, dtl, "system", str(ro["ts"] or now_str)),
+            )
+
     conn.commit()
     conn.close()
+
+
+def log_activity(action_type, title, detail="", actor="admin"):
+    try:
+        conn = get_conn()
+        conn.execute(
+            "INSERT INTO activity_logs (action_type, title, detail, actor, created_at) VALUES (?, ?, ?, ?, ?)",
+            (action_type, title, detail, actor or "admin", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
 
 
 def verify_user(username, password):
@@ -343,48 +427,281 @@ def backup_database(target_dir=None):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     dest_path = os.path.join(out_dir, f"pathology_lab_backup_{stamp}.db")
     shutil.copy2(DB_PATH, dest_path)
+    log_activity("backup", "Database Backup Created", os.path.basename(dest_path), "admin")
     return dest_path
 
 
-def get_all_doctors():
+def restore_database(source_path):
+    if not source_path or not os.path.exists(source_path):
+        raise ValueError("Backup file maujood nahi hai.")
+    # Validate sqlite header & tables first
+    test_conn = sqlite3.connect(source_path)
+    try:
+        tbls = {r[0] for r in test_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "lab_orders" not in tbls or "test_catalog" not in tbls:
+            raise ValueError("Selected file valid Pathology Lab database nahi hai.")
+    finally:
+        test_conn.close()
+    backup_database()
+    shutil.copy2(source_path, DB_PATH)
+    init_db()
+    log_activity("backup", "Database Restored", os.path.basename(source_path), "admin")
+
+
+def get_all_doctors(search_q="", status_filter="All"):
     conn = get_conn()
     rows = conn.execute(
-        "SELECT id, name, COALESCE(specialty, '') AS specialty, COALESCE(phone, '') AS phone FROM doctors ORDER BY name"
+        """
+        SELECT d.*,
+               COUNT(o.id) AS referral_count,
+               COALESCE(SUM(MAX(0, COALESCE(o.total_fee, 0) - COALESCE(o.discount, 0))), 0) AS total_billed,
+               COALESCE(SUM(COALESCE(o.paid_amount, 0)), 0) AS total_paid
+        FROM doctors d
+        LEFT JOIN lab_orders o ON LOWER(TRIM(COALESCE(o.ref_by, ''))) = LOWER(TRIM(d.name))
+        GROUP BY d.id
+        ORDER BY d.name
+        """
     ).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    q = (search_q or "").strip().lower()
+    st = (status_filter or "All").strip()
+    out = []
+    for r in rows:
+        d = dict(r)
+        comm_pct = float(d.get("commission_pct") or 0)
+        d["commission_earned"] = round(float(d.get("total_billed") or 0) * (comm_pct / 100.0), 2)
+        if q:
+            hay = " ".join([
+                str(d.get("name") or ""),
+                str(d.get("specialty") or ""),
+                str(d.get("qualification") or ""),
+                str(d.get("clinic_name") or ""),
+                str(d.get("city") or ""),
+                str(d.get("phone") or ""),
+                str(d.get("pmdc_no") or ""),
+            ]).lower()
+            if q not in hay:
+                continue
+        if st != "All" and (d.get("status") or "Active") != st:
+            continue
+        out.append(d)
+    return out
 
 
-def save_doctor_record(doc_id, name, specialty="", phone=""):
+def get_doctor_profile(doc_id):
+    conn = get_conn()
+    doc = conn.execute("SELECT * FROM doctors WHERE id = ?", (int(doc_id),)).fetchone()
+    if not doc:
+        conn.close()
+        return None
+    d = dict(doc)
+    orders = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT * FROM lab_orders
+            WHERE LOWER(TRIM(COALESCE(ref_by, ''))) = LOWER(TRIM(?))
+            ORDER BY id DESC
+            LIMIT 50
+            """,
+            (d["name"],),
+        ).fetchall()
+    ]
+    conn.close()
+
+    total_billed = sum(max(0.0, float(o.get("total_fee") or 0) - float(o.get("discount") or 0)) for o in orders)
+    total_paid = sum(float(o.get("paid_amount") or 0) for o in orders)
+    comm_pct = float(d.get("commission_pct") or 0)
+    d["referral_count"] = len(orders)
+    d["total_billed"] = total_billed
+    d["total_paid"] = total_paid
+    d["commission_earned"] = round(total_billed * (comm_pct / 100.0), 2)
+    d["orders"] = orders
+    return d
+
+
+def save_doctor_record(
+    doc_id,
+    name,
+    specialty="",
+    phone="",
+    qualification="",
+    clinic_name="",
+    city="",
+    email="",
+    pmdc_no="",
+    commission_pct=0.0,
+    status="Active",
+    notes="",
+    actor="admin",
+):
     clean_name = (name or "").strip()
     if not clean_name:
         raise ValueError("Doctor ka naam khali nahi ho sakta.")
+    try:
+        comm_val = max(0.0, min(100.0, float(commission_pct or 0)))
+    except ValueError:
+        comm_val = 0.0
+
     conn = get_conn()
     cur = conn.cursor()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     if doc_id:
+        old = cur.execute("SELECT name FROM doctors WHERE id=?", (int(doc_id),)).fetchone()
         cur.execute(
-            "UPDATE doctors SET name=?, specialty=?, phone=? WHERE id=?",
-            (clean_name, (specialty or "").strip(), (phone or "").strip(), int(doc_id)),
+            """
+            UPDATE doctors
+            SET name=?, specialty=?, phone=?, qualification=?, clinic_name=?, city=?,
+                email=?, pmdc_no=?, commission_pct=?, status=?, notes=?
+            WHERE id=?
+            """,
+            (
+                clean_name,
+                (specialty or "").strip(),
+                (phone or "").strip(),
+                (qualification or "").strip(),
+                (clinic_name or "").strip(),
+                (city or "").strip(),
+                (email or "").strip(),
+                (pmdc_no or "").strip(),
+                comm_val,
+                (status or "Active").strip(),
+                (notes or "").strip(),
+                int(doc_id),
+            ),
         )
+        if old and old["name"] != clean_name:
+            cur.execute("UPDATE lab_orders SET ref_by=? WHERE ref_by=?", (clean_name, old["name"]))
+        act_title = f"Doctor Updated: {clean_name}"
     else:
         cur.execute(
-            "INSERT INTO doctors (name, specialty, phone) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET specialty=excluded.specialty, phone=excluded.phone",
-            (clean_name, (specialty or "").strip(), (phone or "").strip()),
+            """
+            INSERT INTO doctors (name, specialty, phone, qualification, clinic_name, city, email, pmdc_no, commission_pct, status, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(name) DO UPDATE SET
+                specialty=excluded.specialty,
+                phone=excluded.phone,
+                qualification=excluded.qualification,
+                clinic_name=excluded.clinic_name,
+                city=excluded.city,
+                email=excluded.email,
+                pmdc_no=excluded.pmdc_no,
+                commission_pct=excluded.commission_pct,
+                status=excluded.status,
+                notes=excluded.notes
+            """,
+            (
+                clean_name,
+                (specialty or "").strip(),
+                (phone or "").strip(),
+                (qualification or "").strip(),
+                (clinic_name or "").strip(),
+                (city or "").strip(),
+                (email or "").strip(),
+                (pmdc_no or "").strip(),
+                comm_val,
+                (status or "Active").strip(),
+                (notes or "").strip(),
+                now_str,
+            ),
         )
+        act_title = f"New Doctor Added: {clean_name}"
     conn.commit()
     conn.close()
+    log_activity("doctor", act_title, f"{specialty or 'Physician'} | {clinic_name or 'Clinic'}", actor)
 
 
-def delete_doctor_record(doc_id):
+def delete_doctor_record(doc_id, actor="admin"):
     conn = get_conn()
     cur = conn.cursor()
     row = cur.execute("SELECT name FROM doctors WHERE id=?", (int(doc_id),)).fetchone()
     if row and row["name"].lower() == "self":
         conn.close()
         raise ValueError("'Self' ko delete nahi kiya ja sakta.")
+    dname = row["name"] if row else str(doc_id)
     cur.execute("DELETE FROM doctors WHERE id=?", (int(doc_id),))
     conn.commit()
     conn.close()
+    log_activity("doctor", f"Doctor Removed: {dname}", "", actor)
+
+
+def get_patients_summary(search_q="", dues_only=False):
+    conn = get_conn()
+    rows = conn.execute("SELECT * FROM lab_orders ORDER BY id DESC").fetchall()
+    conn.close()
+
+    by_pat = {}
+    for r in rows:
+        o = dict(r)
+        pname = (o.get("patient_name") or "").strip()
+        phone = (o.get("phone") or "").strip()
+        key = f"{pname.lower()}::{phone}"
+        net = max(0.0, float(o.get("total_fee") or 0) - float(o.get("discount") or 0))
+        paid = float(o.get("paid_amount") or 0)
+        due = max(0.0, net - paid)
+        if key not in by_pat:
+            by_pat[key] = {
+                "patient_name": pname,
+                "phone": phone or "-",
+                "age_text": o.get("age_text") or "-",
+                "gender": o.get("gender") or "-",
+                "visits": 0,
+                "last_visit": o.get("reporting_date") or o.get("collection_date") or "-",
+                "latest_lab_no": o.get("lab_no") or "-",
+                "latest_order_id": o["id"],
+                "ref_by": o.get("ref_by") or "Self",
+                "total_billed": 0.0,
+                "total_paid": 0.0,
+                "pending_due": 0.0,
+                "orders": [],
+            }
+        entry = by_pat[key]
+        entry["visits"] += 1
+        entry["total_billed"] += net
+        entry["total_paid"] += paid
+        entry["pending_due"] += due
+        entry["orders"].append(o)
+
+    q = (search_q or "").strip().lower()
+    out = []
+    for p in by_pat.values():
+        if dues_only and p["pending_due"] <= 0.01:
+            continue
+        if q:
+            hay = f"{p['patient_name']} {p['phone']} {p['latest_lab_no']} {p['ref_by']}".lower()
+            if q not in hay:
+                continue
+        out.append(p)
+    return out
+
+
+def record_order_payment(order_id, add_paid_amount, new_discount=None, actor="admin"):
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute("SELECT * FROM lab_orders WHERE id = ?", (int(order_id),)).fetchone()
+    if not row:
+        conn.close()
+        raise ValueError("Order nahi mila.")
+    total_fee = float(row["total_fee"] or 0)
+    disc = float(new_discount) if new_discount is not None else float(row["discount"] or 0)
+    disc = max(0.0, min(total_fee, disc))
+    cur_paid = float(row["paid_amount"] or 0)
+    added = max(0.0, float(add_paid_amount or 0))
+    net = max(0.0, total_fee - disc)
+    updated_paid = min(net, cur_paid + added)
+    cur.execute(
+        "UPDATE lab_orders SET discount = ?, paid_amount = ? WHERE id = ?",
+        (disc, updated_paid, int(order_id)),
+    )
+    conn.commit()
+    conn.close()
+    log_activity(
+        "payment",
+        f"Payment Received: {row['lab_no']}",
+        f"{row['patient_name']} | +Rs. {added:,.0f} (Paid: Rs. {updated_paid:,.0f})",
+        actor,
+    )
+    return max(0.0, net - updated_paid)
 
 
 def init_license_keys():
@@ -423,6 +740,7 @@ def generate_time_key(days_valid=30, label="", created_by="admin"):
     )
     conn.commit()
     conn.close()
+    log_activity("key", f"License Key Created: {key_str}", f"{d} days | {label or 'Client'}", created_by)
     return key_str, exp_dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
@@ -477,6 +795,125 @@ def validate_license_key(key_value):
     return True, f"Valid key (Expires: {row['expires_at']})"
 
 
+def global_search(query):
+    q = (query or "").strip().lower()
+    if not q:
+        return {"orders": [], "doctors": [], "tests": []}
+    like = f"%{q}%"
+    conn = get_conn()
+    orders = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT id, lab_no, patient_name, phone, ref_by, reporting_date, status, total_fee, discount, paid_amount
+            FROM lab_orders
+            WHERE LOWER(patient_name) LIKE ? OR LOWER(lab_no) LIKE ? OR LOWER(COALESCE(phone, '')) LIKE ? OR LOWER(COALESCE(ref_by, '')) LIKE ?
+            ORDER BY id DESC LIMIT 8
+            """,
+            (like, like, like, like),
+        ).fetchall()
+    ]
+    doctors = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT id, name, specialty, clinic_name, phone
+            FROM doctors
+            WHERE LOWER(name) LIKE ? OR LOWER(COALESCE(specialty, '')) LIKE ? OR LOWER(COALESCE(clinic_name, '')) LIKE ?
+            ORDER BY name LIMIT 6
+            """,
+            (like, like, like),
+        ).fetchall()
+    ]
+    tests = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT id, test_code, test_name, category, fee
+            FROM test_catalog
+            WHERE LOWER(test_name) LIKE ? OR LOWER(COALESCE(test_code, '')) LIKE ? OR LOWER(COALESCE(category, '')) LIKE ?
+            ORDER BY test_name LIMIT 6
+            """,
+            (like, like, like),
+        ).fetchall()
+    ]
+    conn.close()
+    return {"orders": orders, "doctors": doctors, "tests": tests}
+
+
+def get_notifications():
+    conn = get_conn()
+    alerts = []
+    pend_orders = conn.execute(
+        "SELECT id, lab_no, patient_name, reporting_date FROM lab_orders WHERE status != 'Completed' ORDER BY id DESC LIMIT 5"
+    ).fetchall()
+    for po in pend_orders:
+        alerts.append({
+            "level": "warning",
+            "page": "results",
+            "order_id": po["id"],
+            "title": f"Pending Result: {po['lab_no']} ({po['patient_name']})",
+            "detail": f"Reporting Date: {po['reporting_date'] or '-'}",
+        })
+
+    abn_rows = conn.execute(
+        """
+        SELECT o.id, o.lab_no, o.patient_name, COUNT(*) AS cnt
+        FROM order_results r
+        JOIN lab_orders o ON o.id = r.order_id
+        WHERE r.flag IN ('HIGH', 'LOW', 'ABNORMAL')
+        GROUP BY o.id
+        ORDER BY o.id DESC LIMIT 4
+        """
+    ).fetchall()
+    for ab in abn_rows:
+        alerts.append({
+            "level": "critical",
+            "page": "results",
+            "order_id": ab["id"],
+            "title": f"Abnormal Flags ({ab['cnt']}): {ab['lab_no']}",
+            "detail": f"Patient: {ab['patient_name']} — review before print",
+        })
+
+    due_rows = conn.execute(
+        """
+        SELECT id, lab_no, patient_name, (total_fee - COALESCE(discount,0) - COALESCE(paid_amount,0)) AS due
+        FROM lab_orders
+        WHERE (total_fee - COALESCE(discount,0) - COALESCE(paid_amount,0)) > 0.5
+        ORDER BY id DESC LIMIT 4
+        """
+    ).fetchall()
+    for du in due_rows:
+        alerts.append({
+            "level": "info",
+            "page": "patients",
+            "order_id": du["id"],
+            "title": f"Due Balance Rs. {float(du['due']):,.0f}: {du['patient_name']}",
+            "detail": f"Lab ID: {du['lab_no']}",
+        })
+    conn.close()
+    return alerts
+
+
+def get_system_diagnostics():
+    conn = get_conn()
+    integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    counts = {}
+    for tbl in ["users", "doctors", "test_catalog", "test_parameters", "lab_orders", "order_results", "license_keys", "activity_logs"]:
+        counts[tbl] = conn.execute(f"SELECT COUNT(*) AS c FROM {tbl}").fetchone()["c"]
+    conn.close()
+    db_size_kb = round(os.path.getsize(DB_PATH) / 1024.0, 1) if os.path.exists(DB_PATH) else 0.0
+    bdir = os.path.join(APP_DIR, "backups")
+    backups_count = len([f for f in os.listdir(bdir) if f.endswith(".db")]) if os.path.exists(bdir) else 0
+    return {
+        "db_path": DB_PATH,
+        "db_size_kb": db_size_kb,
+        "integrity": integrity,
+        "counts": counts,
+        "backups_count": backups_count,
+    }
+
+
 def get_dashboard_metrics():
     conn = get_conn()
     orders = [dict(r) for r in conn.execute("SELECT * FROM lab_orders ORDER BY id DESC").fetchall()]
@@ -490,6 +927,8 @@ def get_dashboard_metrics():
     pending = 0
     by_date = {}
     by_doc = {}
+    dates_with_orders = {}
+    unique_patients = set()
 
     for o in orders:
         f = float(o.get("total_fee") or 0)
@@ -504,12 +943,17 @@ def get_dashboard_metrics():
         else:
             pending += 1
 
+        pname_key = (o.get("patient_name") or "").strip().lower()
+        if pname_key:
+            unique_patients.add(pname_key)
+
         dt_key = o.get("reporting_date") or o.get("collection_date") or "Today"
         if dt_key not in by_date:
             by_date[dt_key] = {"date": dt_key, "net": 0.0, "collected": 0.0, "orders": 0}
         by_date[dt_key]["net"] += net
         by_date[dt_key]["collected"] += p
         by_date[dt_key]["orders"] += 1
+        dates_with_orders[dt_key] = dates_with_orders.get(dt_key, 0) + 1
 
         ref = (o.get("ref_by") or "Self").strip() or "Self"
         if ref not in by_doc:
@@ -520,6 +964,18 @@ def get_dashboard_metrics():
     net_billing = max(0.0, gross - disc)
     due = max(0.0, net_billing - paid)
     target_pct = min(100, int(round((net_billing / monthly_target) * 100))) if monthly_target > 0 else 0
+    total_orders = len(orders)
+    delivered_pct = int(round((completed / total_orders) * 100)) if total_orders > 0 else 100
+
+    # Build trend with rolling 3-point moving average
+    raw_trend = list(reversed(list(by_date.values())))[-10:]
+    trend_with_ma = []
+    for idx, pt in enumerate(raw_trend):
+        win = raw_trend[max(0, idx - 2):idx + 1]
+        ma = sum(x["net"] for x in win) / max(1, len(win))
+        pt_copy = dict(pt)
+        pt_copy["moving_avg"] = round(ma, 1)
+        trend_with_ma.append(pt_copy)
 
     cats = [
         dict(r)
@@ -537,14 +993,24 @@ def get_dashboard_metrics():
     ]
     tests_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM test_catalog").fetchone()["cnt"]
     docs_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM doctors").fetchone()["cnt"]
+    active_docs_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM doctors WHERE COALESCE(status, 'Active') = 'Active'").fetchone()["cnt"]
+    abnormal_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM order_results WHERE flag IN ('HIGH', 'LOW', 'ABNORMAL')").fetchone()["cnt"]
+    activities = [
+        dict(r)
+        for r in conn.execute("SELECT * FROM activity_logs ORDER BY id DESC LIMIT 8").fetchall()
+    ]
     conn.close()
 
     return {
-        "total_orders": len(orders),
+        "total_orders": total_orders,
+        "unique_patients": len(unique_patients),
         "completed": completed,
         "pending": pending,
+        "delivered_pct": delivered_pct,
+        "abnormal_flags": abnormal_cnt,
         "tests_count": tests_cnt,
         "doctors_count": docs_cnt,
+        "active_doctors": active_docs_cnt,
         "gross": gross,
         "discount": disc,
         "net_billing": net_billing,
@@ -552,8 +1018,10 @@ def get_dashboard_metrics():
         "pending_due": due,
         "monthly_target": monthly_target,
         "target_pct": target_pct,
-        "trend": list(reversed(list(by_date.values())))[-8:],
+        "trend": trend_with_ma,
         "categories": cats,
         "top_doctors": sorted(by_doc.values(), key=lambda x: x["revenue"], reverse=True)[:5],
         "recent_orders": orders[:8],
+        "dates_with_orders": dates_with_orders,
+        "activities": activities,
     }

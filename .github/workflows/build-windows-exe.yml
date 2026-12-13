@@ -40,6 +40,16 @@ jobs:
             Copy-Item "pathology_lab.db" "dist\pathology_lab.db" -Force
           }
 
+      - name: Build Master Setup Installer (if Inno Setup available)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (Test-Path $iscc) {
+            & $iscc "installer\PathologyLabPro_MasterSetup.iss"
+          } else {
+            Write-Host "ISCC.exe not present; skipping optional MasterSetup.exe."
+          }
+
       - name: Upload Windows Dist Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -48,10 +58,13 @@ jobs:
             dist/PathologyLabPro.exe
             dist/SecretKeyGenerator.exe
             dist/pathology_lab.db
+            dist/PathologyLabPro_MasterSetup.exe
+          if-no-files-found: ignore
 
       - name: Commit updated dist EXEs back to repository
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f dist/PathologyLabPro.exe dist/SecretKeyGenerator.exe
+          if (Test-Path "dist/PathologyLabPro_MasterSetup.exe") { git add -f dist/PathologyLabPro_MasterSetup.exe }
           git diff --staged --quiet || (git commit -m "Build updated Windows dist EXEs [skip ci]" && git push)

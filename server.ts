@@ -121,6 +121,35 @@ function initDatabase(): void {
     db.exec('ALTER TABLE lab_settings ADD COLUMN monthly_target REAL DEFAULT 50000');
   }
 
+  const docCols = db.prepare('PRAGMA table_info(doctors)').all() as Array<{ name: string }>;
+  const docAdd: Array<[string, string]> = [
+    ['qualification', "TEXT DEFAULT ''"],
+    ['clinic_name', "TEXT DEFAULT ''"],
+    ['city', "TEXT DEFAULT ''"],
+    ['email', "TEXT DEFAULT ''"],
+    ['pmdc_no', "TEXT DEFAULT ''"],
+    ['commission_pct', 'REAL DEFAULT 0'],
+    ['status', "TEXT DEFAULT 'Active'"],
+    ['notes', "TEXT DEFAULT ''"],
+    ['created_at', "TEXT DEFAULT ''"],
+  ];
+  for (const [cn, cd] of docAdd) {
+    if (!docCols.some((c) => c.name === cn)) {
+      db.exec(`ALTER TABLE doctors ADD COLUMN ${cn} ${cd}`);
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS activity_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      action_type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT DEFAULT '',
+      actor TEXT DEFAULT 'admin',
+      created_at TEXT NOT NULL
+    );
+  `);
+
   db.prepare(
     'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active) VALUES (?, ?, ?, ?, 1)'
   ).run('admin', 'Lab Administrator', hashPw('1234'), 'Admin');
@@ -646,7 +675,14 @@ async function startServer() {
   // Doctors
   app.get('/api/doctors', requireAuth, (_req, res) => {
     const doctors = db
-      .prepare("SELECT id, name, COALESCE(specialty, '') AS specialty, COALESCE(phone, '') AS phone FROM doctors ORDER BY name")
+      .prepare(
+        `SELECT id, name, COALESCE(specialty, '') AS specialty, COALESCE(phone, '') AS phone,
+                COALESCE(qualification, '') AS qualification, COALESCE(clinic_name, '') AS clinic_name,
+                COALESCE(city, '') AS city, COALESCE(email, '') AS email, COALESCE(pmdc_no, '') AS pmdc_no,
+                COALESCE(commission_pct, 0) AS commission_pct, COALESCE(status, 'Active') AS status,
+                COALESCE(notes, '') AS notes
+         FROM doctors ORDER BY name`
+      )
       .all();
     res.json({ doctors });
   });
@@ -658,8 +694,26 @@ async function startServer() {
       return;
     }
     db.prepare(
-      'INSERT INTO doctors (name, specialty, phone) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET specialty=excluded.specialty, phone=excluded.phone'
-    ).run(name, String(req.body?.specialty || '').trim(), String(req.body?.phone || '').trim());
+      `INSERT INTO doctors (name, specialty, phone, qualification, clinic_name, city, email, pmdc_no, commission_pct, status, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(name) DO UPDATE SET
+         specialty=excluded.specialty, phone=excluded.phone, qualification=excluded.qualification,
+         clinic_name=excluded.clinic_name, city=excluded.city, email=excluded.email,
+         pmdc_no=excluded.pmdc_no, commission_pct=excluded.commission_pct, status=excluded.status, notes=excluded.notes`
+    ).run(
+      name,
+      String(req.body?.specialty || '').trim(),
+      String(req.body?.phone || '').trim(),
+      String(req.body?.qualification || '').trim(),
+      String(req.body?.clinic_name || '').trim(),
+      String(req.body?.city || '').trim(),
+      String(req.body?.email || '').trim(),
+      String(req.body?.pmdc_no || '').trim(),
+      Number(req.body?.commission_pct || 0),
+      String(req.body?.status || 'Active').trim(),
+      String(req.body?.notes || '').trim(),
+      formatNow()
+    );
     res.status(201).json({ ok: true });
   });
 
@@ -669,10 +723,22 @@ async function startServer() {
       res.status(400).json({ error: 'Doctor ka naam khali nahi ho sakta.' });
       return;
     }
-    db.prepare('UPDATE doctors SET name=?, specialty=?, phone=? WHERE id=?').run(
+    db.prepare(
+      `UPDATE doctors
+       SET name=?, specialty=?, phone=?, qualification=?, clinic_name=?, city=?, email=?, pmdc_no=?, commission_pct=?, status=?, notes=?
+       WHERE id=?`
+    ).run(
       name,
       String(req.body?.specialty || '').trim(),
       String(req.body?.phone || '').trim(),
+      String(req.body?.qualification || '').trim(),
+      String(req.body?.clinic_name || '').trim(),
+      String(req.body?.city || '').trim(),
+      String(req.body?.email || '').trim(),
+      String(req.body?.pmdc_no || '').trim(),
+      Number(req.body?.commission_pct || 0),
+      String(req.body?.status || 'Active').trim(),
+      String(req.body?.notes || '').trim(),
       Number(req.params.id)
     );
     res.json({ ok: true });
@@ -883,10 +949,11 @@ files = ['main.py','secret_key_gen.py','database.py','report_pdf.py','ui_effects
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
     for f in files:
         if os.path.exists(f): zf.write(f)
-    for root, _, fns in os.walk('assets'):
-        for fn in fns:
-            p = os.path.join(root, fn)
-            zf.write(p)
+    for folder in ('assets', 'installer'):
+        for root, _, fns in os.walk(folder):
+            for fn in fns:
+                p = os.path.join(root, fn)
+                zf.write(p)
 `,
       ]);
       res.download(zipPath, 'PathologyLabPro_Source_Bundle.zip');
