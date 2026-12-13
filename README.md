@@ -1,11 +1,18 @@
-<div align="center">
+# PathologyLabPro
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Source code extracted from the supplied `PathologyLabPro.rar` archive.
 
-  <h1>Built with AI Studio</h2>
+## Included
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- `main.py` — desktop application entry point
+- `database.py` — SQLite schema, seed data, and data access helpers
+- `report_pdf.py` — PDF report generation
+- PyInstaller spec files
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Requirements
 
-</div>
+- Python 3.8+
+- `reportlab`
+- Tkinter
+
+The application creates/uses `pathology_lab.db` beside the source at runtime. The database is intentionally not committed because the supplied archive contains patient records, user password hashes, and license keys.
