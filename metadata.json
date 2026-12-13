@@ -1,0 +1,8 @@
+{
+  "name": "Pathology Lab Pro",
+  "description": "Clinical pathology laboratory management, diagnostic reporting, billing, analytics dashboard, and access key administration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

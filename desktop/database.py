@@ -3,7 +3,8 @@ import json
 import os
 import shutil
 import hashlib
-from datetime import datetime
+import secrets
+from datetime import datetime, timedelta
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathology_lab.db")
 
@@ -431,4 +432,90 @@ def delete_doctor_record(doc_id):
     cur.execute("DELETE FROM doctors WHERE id=?", (int(doc_id),))
     conn.commit()
     conn.close()
+
+
+def init_license_keys():
+    conn = get_conn()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS license_keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            license_key TEXT UNIQUE NOT NULL,
+            label TEXT DEFAULT '',
+            days_valid INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            is_active INTEGER DEFAULT 1,
+            created_by TEXT DEFAULT 'admin',
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+def generate_time_key(days_valid=30, label="", created_by="admin"):
+    init_license_keys()
+    d = max(1, int(days_valid))
+    now_dt = datetime.now()
+    exp_dt = now_dt + timedelta(days=d)
+    p1 = secrets.token_hex(2).upper()
+    p2 = secrets.token_hex(2).upper()
+    key_str = f"LAB-{d}D-{p1}-{p2}"
+    conn = get_conn()
+    conn.execute("""
+        INSERT INTO license_keys (license_key, label, days_valid, expires_at, is_active, created_by, created_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?)
+    """, (key_str, (label or "").strip(), d, exp_dt.strftime("%Y-%m-%d %H:%M:%S"), created_by, now_dt.strftime("%Y-%m-%d %H:%M:%S")))
+    conn.commit()
+    conn.close()
+    return key_str, exp_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def list_license_keys():
+    init_license_keys()
+    conn = get_conn()
+    rows = conn.execute("""
+        SELECT id, license_key, label, days_valid, expires_at, is_active, created_by, created_at
+        FROM license_keys
+        ORDER BY id DESC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def set_license_key_active(key_id, is_active):
+    init_license_keys()
+    conn = get_conn()
+    conn.execute("UPDATE license_keys SET is_active=? WHERE id=?", (1 if is_active else 0, int(key_id)))
+    conn.commit()
+    conn.close()
+
+
+def delete_license_key(key_id):
+    init_license_keys()
+    conn = get_conn()
+    conn.execute("DELETE FROM license_keys WHERE id=?", (int(key_id),))
+    conn.commit()
+    conn.close()
+
+
+def validate_license_key(key_value):
+    init_license_keys()
+    clean_key = (key_value or "").strip().upper()
+    if not clean_key:
+        return False, "Access Key khali nahi honi chahiye."
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM license_keys WHERE UPPER(license_key)=?", (clean_key,)).fetchone()
+    conn.close()
+    if not row:
+        return False, "Yeh Access Key maujood nahi hai ya ghalat hai."
+    if not row["is_active"]:
+        return False, "Yeh Access Key disable/revoke kar di gayi hai."
+    try:
+        exp_dt = datetime.strptime(row["expires_at"], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return False, "Key expiry date invalid hai."
+    if datetime.now() > exp_dt:
+        return False, f"Yeh Access Key expire ho chuki hai ({row['expires_at']}). Nayi key banwayein."
+    return True, f"Valid key (Expires: {row['expires_at']})"
+
 

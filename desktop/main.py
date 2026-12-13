@@ -465,12 +465,6 @@ class LabSoftwareApp(tk.Tk):
             ttk.Label(self.res_form_frame, text=r["normal_range"] or "").grid(row=grid_row, column=3, padx=8, pady=2, sticky="w")
             cmb_flag = ttk.Combobox(self.res_form_frame, textvariable=var_flag, values=["", "HIGH", "LOW", "ABNORMAL"], width=10)
             cmb_flag.grid(row=grid_row, column=4, padx=8, pady=2)
-            grid_row += 1
-
-        for i, w_ent in enumerate(entry_widgets):
-            if i + 1 < len(entry_widgets):
-                nxt = entry_widgets[i + 1]
-                w_ent.bind("<Return>", lambda e, target=nxt: (target.focus_set(), "break"))
 
             def auto_flag(*_, v=var_val, f=var_flag, mn=r["min_val"], mx=r["max_val"]):
                 try:
@@ -486,6 +480,12 @@ class LabSoftwareApp(tk.Tk):
 
             var_val.trace_add("write", auto_flag)
             self.result_entries[r["id"]] = (var_val, var_flag)
+            grid_row += 1
+
+        for i, w_ent in enumerate(entry_widgets):
+            if i + 1 < len(entry_widgets):
+                nxt = entry_widgets[i + 1]
+                w_ent.bind("<Return>", lambda e, target=nxt: (target.focus_set(), "break"))
 
     def save_results_only(self):
         if not self.current_result_order_id:
