@@ -1,4 +1,4 @@
-﻿import os
+import os
 import json
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -20,10 +20,12 @@ def _format_styled_brand_name(raw_name):
 def generate_lab_report_pdf(order_id, output_path):
     conn = get_conn()
     cur = conn.cursor()
-
     settings = dict(cur.execute("SELECT * FROM lab_settings WHERE id = 1").fetchone())
     order = dict(cur.execute("SELECT * FROM lab_orders WHERE id = ?", (order_id,)).fetchone())
-    rows = [dict(r) for r in cur.execute("SELECT * FROM order_results WHERE order_id = ? ORDER BY test_id, sort_order", (order_id,)).fetchall()]
+    rows = [
+        dict(r)
+        for r in cur.execute("SELECT * FROM order_results WHERE order_id = ? ORDER BY test_id, sort_order", (order_id,)).fetchall()
+    ]
     conn.close()
 
     top_margin = max(10, int(settings.get("top_margin_mm") or 12)) * mm
@@ -35,7 +37,6 @@ def generate_lab_report_pdf(order_id, output_path):
         topMargin=top_margin,
         bottomMargin=15 * mm,
     )
-
     story = []
 
     if settings.get("show_header", 1) == 1:
@@ -87,32 +88,34 @@ def generate_lab_report_pdf(order_id, output_path):
             header_text.append(Paragraph(contact_line, addr_style))
 
         hdr_table = Table([[logo_cell, header_text, ""]], colWidths=[26 * mm, 128 * mm, 26 * mm])
-        hdr_table.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 0), (-1, -1), 1.6, colors.HexColor("#0B2545")),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ]))
+        hdr_table.setStyle(
+            TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LINEBELOW", (0, 0), (-1, -1), 1.6, colors.HexColor("#0B2545")),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ])
+        )
         story.append(hdr_table)
         story.append(Spacer(1, 6 * mm))
 
     lbl = ParagraphStyle("PLbl", fontName="Times-BoldItalic", fontSize=10.5)
     val = ParagraphStyle("PVal", fontName="Times-BoldItalic", fontSize=10.5)
-
     age_sex = f"{order.get('age_text') or '-'} / {order.get('gender') or '-'}"
     p_data = [
         [Paragraph("ID No", lbl), Paragraph(order["lab_no"], val), Paragraph("Date", lbl), Paragraph(order.get("reporting_date") or "", val)],
         [Paragraph("Name", lbl), Paragraph(order["patient_name"], val), Paragraph("Age/Sex", lbl), Paragraph(age_sex, val)],
         [Paragraph("Ref By", lbl), Paragraph(order.get("ref_by") or "Self", val), Paragraph("Spec", lbl), Paragraph(order.get("specimen") or "Blood", val)],
     ]
-
     p_table = Table(p_data, colWidths=[22 * mm, 68 * mm, 24 * mm, 66 * mm])
-    p_table.setStyle(TableStyle([
-        ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
-        ("INNERGRID", (0, 0), (-1, -1), 0.7, colors.black),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-    ]))
+    p_table.setStyle(
+        TableStyle([
+            ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+            ("INNERGRID", (0, 0), (-1, -1), 0.7, colors.black),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ])
+    )
     story.append(p_table)
     story.append(Spacer(1, 7 * mm))
 
@@ -130,17 +133,14 @@ def generate_lab_report_pdf(order_id, output_path):
     for tid, items in grouped.items():
         t_name = items[0]["test_name"]
         t_note = items[0].get("test_note") or ""
-
         story.append(Paragraph(t_name, test_heading_style))
         story.append(Spacer(1, 2 * mm))
-
         table_rows = [[
             Paragraph("TEST", th_left),
             Paragraph("RESULT", th_style),
             Paragraph("UNIT", th_style),
             Paragraph("NORMAL RANGE", th_style),
         ]]
-
         for it in items:
             res_txt = it.get("result_value") or ""
             flag = it.get("flag") or ""
@@ -152,19 +152,19 @@ def generate_lab_report_pdf(order_id, output_path):
                 Paragraph(it.get("unit") or "", td_center),
                 Paragraph((it.get("normal_range") or "").replace("\n", "<br/>"), td_center),
             ])
-
         r_table = Table(table_rows, colWidths=[52 * mm, 38 * mm, 26 * mm, 64 * mm])
-        r_table.setStyle(TableStyle([
-            ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
-            ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1F5F9")),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ]))
+        r_table.setStyle(
+            TableStyle([
+                ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1F5F9")),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ])
+        )
         story.append(r_table)
-
         if t_note:
             story.append(Paragraph(t_note, note_style))
         story.append(Spacer(1, 5 * mm))
@@ -188,12 +188,13 @@ def generate_lab_report_pdf(order_id, output_path):
             sig_cells.append(Paragraph(txt, sig_style))
         while len(sig_cells) < 3:
             sig_cells.append("")
-
         sig_table = Table([sig_cells], colWidths=[60 * mm, 60 * mm, 60 * mm])
-        sig_table.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 2),
-        ]))
+        sig_table.setStyle(
+            TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 2),
+            ])
+        )
         story.append(sig_table)
 
     doc.build(story)
@@ -206,12 +207,15 @@ def generate_receipt_pdf(order_id, output_path, test_items=None):
     settings = dict(cur.execute("SELECT * FROM lab_settings WHERE id = 1").fetchone())
     order = dict(cur.execute("SELECT * FROM lab_orders WHERE id = ?", (order_id,)).fetchone())
     if not test_items:
-        rows = cur.execute("""
+        rows = cur.execute(
+            """
             SELECT DISTINCT r.test_id, r.test_name, COALESCE(c.fee, 0) AS fee
             FROM order_results r
             LEFT JOIN test_catalog c ON c.id = r.test_id
             WHERE r.order_id = ?
-        """, (order_id,)).fetchall()
+            """,
+            (order_id,),
+        ).fetchall()
         test_items = [{"name": r["test_name"], "fee": float(r["fee"] or 0)} for r in rows]
     conn.close()
 
@@ -228,7 +232,6 @@ def generate_receipt_pdf(order_id, output_path, test_items=None):
     balance = net_fee - paid
 
     brand_rcpt = (settings.get("lab_name") or "").strip().upper().replace("&", "&amp;")
-
     story = [
         Paragraph(brand_rcpt, st_c),
         Paragraph(settings.get("phone") or "", st_s),
@@ -246,15 +249,16 @@ def generate_receipt_pdf(order_id, output_path, test_items=None):
             Paragraph(str(it.get("name", "")), st_l),
             Paragraph(f"Rs. {float(it.get('fee', 0)):.0f}", st_r),
         ])
-
     tbl = Table(item_rows, colWidths=[45 * mm, 25 * mm])
-    tbl.setStyle(TableStyle([
-        ("LINEABOVE", (0, 0), (-1, 0), 0.8, colors.black),
-        ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
-        ("LINEBELOW", (0, -1), (-1, -1), 0.8, colors.black),
-        ("TOPPADDING", (0, 0), (-1, -1), 2),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-    ]))
+    tbl.setStyle(
+        TableStyle([
+            ("LINEABOVE", (0, 0), (-1, 0), 0.8, colors.black),
+            ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
+            ("LINEBELOW", (0, -1), (-1, -1), 0.8, colors.black),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ])
+    )
     story.append(tbl)
     story.append(Spacer(1, 3 * mm))
 
@@ -266,11 +270,12 @@ def generate_receipt_pdf(order_id, output_path, test_items=None):
         [Paragraph("<b>Balance Due:</b>", st_l), Paragraph(f"<b>Rs. {balance:.0f}</b>", st_r)],
     ]
     stbl = Table(sum_rows, colWidths=[42 * mm, 28 * mm])
-    stbl.setStyle(TableStyle([
-        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
-    ]))
+    stbl.setStyle(
+        TableStyle([
+            ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+        ])
+    )
     story.append(stbl)
-
     doc.build(story)
     return output_path

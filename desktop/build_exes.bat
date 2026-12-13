@@ -1,14 +1,18 @@
 @echo off
-echo ============================================
-echo   Building PathologyLabPro & SecretKeyGenerator
-echo ============================================
-pip install pyinstaller reportlab
+echo ========================================================
+echo   Building PathologyLabPro.exe & SecretKeyGenerator.exe
+echo ========================================================
+python -m pip install --upgrade pip pyinstaller reportlab
 echo.
 echo [1/2] Building SecretKeyGenerator.exe ...
-pyinstaller --clean SecretKeyGenerator.spec
+python -m PyInstaller --clean -y SecretKeyGenerator.spec
 echo.
 echo [2/2] Building PathologyLabPro.exe ...
-pyinstaller --clean PathologyLabPro.spec
+python -m PyInstaller --clean -y PathologyLabPro.spec
 echo.
-echo Done! Check the "dist" folder for both .exe files.
+if not exist "dist\pathology_lab.db" (
+  if exist "pathology_lab.db" copy /Y "pathology_lab.db" "dist\pathology_lab.db"
+)
+echo.
+echo Done! Open dist\PathologyLabPro.exe or dist\SecretKeyGenerator.exe
 pause

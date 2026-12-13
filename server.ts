@@ -831,7 +831,16 @@ async function startServer() {
       res.json({ files: [] });
       return;
     }
-    const allowed = ['secret_key_gen.py', 'database.py', 'main.py', 'report_pdf.py', 'build_exes.bat', 'SecretKeyGenerator.spec', 'PathologyLabPro.spec'];
+    const allowed = [
+      'main.py',
+      'secret_key_gen.py',
+      'database.py',
+      'report_pdf.py',
+      'ui_effects.py',
+      'build_exes.bat',
+      'SecretKeyGenerator.spec',
+      'PathologyLabPro.spec',
+    ];
     const files = allowed
       .filter((f) => fs.existsSync(path.join(DESKTOP_DIR, f)))
       .map((f) => ({ name: f, size: fs.statSync(path.join(DESKTOP_DIR, f)).size }));
@@ -840,7 +849,16 @@ async function startServer() {
 
   app.get('/api/desktop/download', requireAuth, (req, res) => {
     const name = path.basename(String(req.query.file || ''));
-    const allowed = new Set(['secret_key_gen.py', 'database.py', 'main.py', 'report_pdf.py', 'build_exes.bat', 'SecretKeyGenerator.spec', 'PathologyLabPro.spec']);
+    const allowed = new Set([
+      'main.py',
+      'secret_key_gen.py',
+      'database.py',
+      'report_pdf.py',
+      'ui_effects.py',
+      'build_exes.bat',
+      'SecretKeyGenerator.spec',
+      'PathologyLabPro.spec',
+    ]);
     if (!allowed.has(name)) {
       res.status(400).json({ error: 'Invalid file.' });
       return;
@@ -851,6 +869,30 @@ async function startServer() {
       return;
     }
     res.download(filePath, name);
+  });
+
+  app.get('/api/desktop/download-zip', requireAuth, async (_req, res) => {
+    try {
+      const { execFileSync } = await import('node:child_process');
+      const zipPath = path.join(BACKUPS_DIR, 'PathologyLabPro_Source_Bundle.zip');
+      execFileSync('python3', [
+        '-c',
+        `import zipfile, os
+out = ${JSON.stringify(zipPath)}
+files = ['main.py','secret_key_gen.py','database.py','report_pdf.py','ui_effects.py','build_exes.bat','PathologyLabPro.spec','SecretKeyGenerator.spec','pathology_lab.db']
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for f in files:
+        if os.path.exists(f): zf.write(f)
+    for root, _, fns in os.walk('assets'):
+        for fn in fns:
+            p = os.path.join(root, fn)
+            zf.write(p)
+`,
+      ]);
+      res.download(zipPath, 'PathologyLabPro_Source_Bundle.zip');
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
   });
 
   if (process.env.NODE_ENV === 'production') {

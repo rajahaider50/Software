@@ -1,12 +1,27 @@
 import sqlite3
 import json
 import os
+import sys
 import shutil
 import hashlib
 import secrets
 from datetime import datetime, timedelta
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathology_lab.db")
+
+def get_app_dir():
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        if os.path.exists(os.path.join(exe_dir, "pathology_lab.db")):
+            return exe_dir
+        parent_dir = os.path.dirname(exe_dir)
+        if os.path.exists(os.path.join(parent_dir, "pathology_lab.db")):
+            return parent_dir
+        return exe_dir
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+APP_DIR = get_app_dir()
+DB_PATH = os.path.join(APP_DIR, "pathology_lab.db")
 
 
 def get_conn():
@@ -46,9 +61,14 @@ def init_db():
             footer_note TEXT,
             show_header INTEGER DEFAULT 1,
             top_margin_mm INTEGER DEFAULT 12,
-            signers_json TEXT
+            signers_json TEXT,
+            monthly_target REAL DEFAULT 50000
         )
     """)
+
+    cols = [r["name"] for r in cur.execute("PRAGMA table_info(lab_settings)").fetchall()]
+    if "monthly_target" not in cols:
+        cur.execute("ALTER TABLE lab_settings ADD COLUMN monthly_target REAL DEFAULT 50000")
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS doctors (
@@ -124,33 +144,53 @@ def init_db():
         )
     """)
 
-    cur.execute("INSERT OR IGNORE INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
-                ("admin", "Lab Administrator", hash_pw("1234"), "Admin"))
-    cur.execute("INSERT OR IGNORE INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
-                ("staff", "Lab Operator", hash_pw("1234"), "Operator"))
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS license_keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            license_key TEXT UNIQUE NOT NULL,
+            label TEXT DEFAULT '',
+            days_valid INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            is_active INTEGER DEFAULT 1,
+            created_by TEXT DEFAULT 'admin',
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cur.execute(
+        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
+        ("admin", "Lab Administrator", hash_pw("1234"), "Admin"),
+    )
+    cur.execute(
+        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)",
+        ("staff", "Lab Operator", hash_pw("1234"), "Operator"),
+    )
 
     default_signers = [
         {"name": "Dr. Mahwish Nawaz", "title": "MBBS (RMP)"},
         {"name": "Umar Shoukat", "title": "D MLT & Bsc MLT\nMedical Lab Technologist"},
         {"name": "Muhammad Faisal", "title": "B S (Hon) Biochem (Hu)\nBiochemist"},
     ]
-
-    cur.execute("""
+    cur.execute(
+        """
         INSERT OR IGNORE INTO lab_settings (
-            id, lab_name, tagline, address, phone, logo_path, footer_note, show_header, top_margin_mm, signers_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (
-        1,
-        "STANDARD DIAGNOSTIC LABORATORY",
-        "Accurate & Reliable Clinical Testing",
-        "Main Hospital Road, City Center",
-        "0300-0000000 | 0311-0000000",
-        "",
-        "Note: We offer family package, Home Collection facility, and blood Transfusion services and special discount for deserving patient in addition to all routine and specialized test.",
-        1,
-        12,
-        json.dumps(default_signers)
-    ))
+            id, lab_name, tagline, address, phone, logo_path, footer_note, show_header, top_margin_mm, signers_json, monthly_target
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            1,
+            "STANDARD DIAGNOSTIC LABORATORY",
+            "Accurate & Reliable Clinical Testing",
+            "Main Hospital Road, City Center",
+            "0300-0000000 | 0311-0000000",
+            "",
+            "Note: We offer family package, Home Collection facility, and blood Transfusion services and special discount for deserving patient in addition to all routine and specialized test.",
+            1,
+            12,
+            json.dumps(default_signers),
+            50000,
+        ),
+    )
 
     default_doctors = [
         "Self",
@@ -176,19 +216,19 @@ def init_db():
         ]),
         ("BRUC_AG", "BRUCELLA", "Serology", 700, "standard", "", [
             ("Brucella Abortus", "", "1 / 40", None, None),
-            ("Brucella Mellitensis", "", "1 / 40", None, None)
+            ("Brucella Mellitensis", "", "1 / 40", None, None),
         ]),
         ("BRUC_IGGM", "Brucella IgG IgM", "ELISA / MEIA", 1800, "standard", "Test Performed By 3rd Generation MEIA", [
             ("Brucella IgG Antibodies (PIV)", "DU", "Cut-off: 10 DU | Neg: <9.00, Eq: 9-11, Pos: >11.00", 0, 9.0),
-            ("Brucella IgM Antibodies (PIV)", "DU", "Cut-off: 10 DU | Neg: <9.00, Eq: 9-11, Pos: >11.00", 0, 9.0)
+            ("Brucella IgM Antibodies (PIV)", "DU", "Cut-off: 10 DU | Neg: <9.00, Eq: 9-11, Pos: >11.00", 0, 9.0),
         ]),
         ("BT_CT", "Bt & CT", "Hematology", 300, "standard", "", [
             ("Bleeding Time", "", "Upto 09 Minutes", None, None),
-            ("Clotting Time", "", "Upto 19 Minutes", None, None)
+            ("Clotting Time", "", "Upto 19 Minutes", None, None),
         ]),
         ("CHOL_TG", "CHOLESTEROL & TRIGLYCERIDE", "Lipid Profile", 900, "standard", "", [
             ("Cholesterol", "mg/dl", "Desirable: <200 | Borderline: 200-240 | V.High: >240", 0, 200),
-            ("S.Triglyceride", "mg/dl", "Male: 40-160 | Female: 35-135", 35, 160)
+            ("S.Triglyceride", "mg/dl", "Male: 40-160 | Female: 35-135", 35, 160),
         ]),
         ("CP_ESR", "BLOOD CP & ESR", "Hematology", 600, "standard", "", [
             ("WBC", "/cmm", "4000 - 10,000", 4000, 10000),
@@ -205,161 +245,73 @@ def init_db():
             ("Eosinophils", "%", "0 - 6", 0, 6),
             ("ESR", "mm / 30Min", "M (0 - 10) F (0 - 20)", 0, 20),
             ("Blood Group", "", "A / B / AB / O", None, None),
-            ("RH Factor", "", "POSITIVE / NEGATIVE", None, None)
+            ("RH Factor", "", "POSITIVE / NEGATIVE", None, None),
         ]),
         ("ESR", "BLOOD FOR ESR LEVEL", "Hematology", 200, "compact", "", [
-            ("ESR Level", "mm / 30 min", "M: 0 - 10 | F: 0 - 20", 0, 20)
+            ("ESR Level", "mm / 30 min", "M: 0 - 10 | F: 0 - 20", 0, 20),
         ]),
         ("GLUCOSE", "GLUCOSE", "Biochemistry", 250, "standard", "Results were performed with Quality control.", [
             ("Glucose Fasting", "Mg/dl", "Adults: 70-110 | Child: 70-127 | Newborn: 36-158", 70, 110),
-            ("Glucose Random", "Mg/dl", "Adults: 75-160 | Diabetic Target: 80-180", 75, 160)
+            ("Glucose Random", "Mg/dl", "Adults: 75-160 | Diabetic Target: 80-180", 75, 160),
         ]),
         ("BLOOD_GRP", "BLOOD GROUP & RH FACTOR", "Blood Bank", 250, "compact", "", [
             ("Blood Group", "", "A / B / AB / O", None, None),
-            ("R.h Factor", "", "POSITIVE / NEGATIVE", None, None)
+            ("R.h Factor", "", "POSITIVE / NEGATIVE", None, None),
         ]),
         ("HB", "HAEMOGLOBIN (HB%)", "Hematology", 250, "standard", "", [
-            ("Hemoglobin", "g/dl", "Men: 13.5-18.0 | Women: 11.5-16.5 | Child (14y): 11.5-14.8 | Infant (1y): 11.0-13.0 | Newborn: 13.6-19.6", 11.5, 18.0)
+            ("Hemoglobin", "g/dl", "Men: 13.5-18.0 | Women: 11.5-16.5 | Child (14y): 11.5-14.8", 11.5, 18.0),
         ]),
         ("HBSAG_HCV", "SEROLOGY (HBsAg & HCV)", "Serology", 800, "standard", "NOTE: If Positive Result Please confirm by ELISA Method.", [
             ("HBsAg", "", "Negative", None, None),
-            ("H.C.V", "", "Negative", None, None)
+            ("H.C.V", "", "Negative", None, None),
         ]),
         ("HPYLORI", "SEROLOGY (H. PYLORI)", "Serology", 900, "standard", "", [
-            ("H. Pylori", "", "Negative", None, None)
+            ("H. Pylori", "", "Negative", None, None),
         ]),
-        ("ICT_TB", "ICT FOR TB (IgG & IgM)", "Serology", 1200, "standard", "INTERPRETATION (If Positive): IgM: Acute stage | IgG & IgM: Middle stage | IgG: Convalescent/past infection.", [
+        ("ICT_TB", "ICT FOR TB (IgG & IgM)", "Serology", 1200, "standard", "INTERPRETATION (If Positive): IgM: Acute stage | IgG & IgM: Middle stage", [
             ("ICT FOR TB (IgG)", "", "Negative", None, None),
-            ("ICT FOR TB (IgM)", "", "Negative", None, None)
+            ("ICT FOR TB (IgM)", "", "Negative", None, None),
         ]),
         ("ICT_MP", "ICT FOR MP (MALARIA)", "Serology", 500, "standard", "", [
             ("ICT Malaria (Plasmodium Falciparum)", "", "Negative", None, None),
-            ("ICT Malaria (Plasmodium Vivax)", "", "Negative", None, None)
+            ("ICT Malaria (Plasmodium Vivax)", "", "Negative", None, None),
         ]),
         ("LFTS", "LIVER FUNCTION TEST (LFTs)", "Biochemistry", 1200, "standard", "NOTE: Results were performed with Quality Controls*", [
             ("T. Bilirubin", "Mg/dl", "0.1 - 1.0", 0.1, 1.0),
             ("D. Bilirubin", "Mg/dl", "Up to 0.25", 0, 0.25),
             ("I.D Bilirubine", "Mg/dl", "0.1 - 0.75", 0.1, 0.75),
             ("S.G.P.T (ALT)", "U/l", "Women: Up to 32 U/l | Men: Up to 40 U/l", 0, 40),
-            ("Alkaline Phosphatases", "U/l", "Children: 35 - 450 U/l | Adults: 98 - 279 U/l", 35, 450)
+            ("Alkaline Phosphatases", "U/l", "Children: 35 - 450 U/l | Adults: 98 - 279 U/l", 35, 450),
         ]),
         ("PREGNANCY", "URINE PREGNANCY TEST", "Clinical Pathology", 300, "standard", "", [
-            ("Urine Pregnancy Test", "", "Negative / Positive", None, None)
+            ("Urine Pregnancy Test", "", "Negative / Positive", None, None),
         ]),
         ("RFTS", "RENAL FUNCTION TEST (RFT)", "Biochemistry", 1000, "standard", "* Tests are performed with quality control.", [
             ("Urea", "mg/dl", "15 - 45", 15, 45),
             ("Creatinine", "mg/dl", "0.2 - 1.2", 0.2, 1.2),
-            ("Uric Acid", "mg/dl", "M: 3.0 - 6.6 | F: 2.5 - 6.0", 2.5, 6.6)
-        ]),
-        ("RA_FACTOR", "RA FACTOR", "Serology", 600, "standard", "", [
-            ("RA Factor", "", "Negative", None, None)
-        ]),
-        ("RBS", "BLOOD SUGAR RANDOM (RBS)", "Biochemistry", 200, "standard", "", [
-            ("Blood Sugar Random", "mg/dl", "80 - 160", 80, 160)
-        ]),
-        ("S_BILIRUBIN", "SERUM BILIRUBIN", "Biochemistry", 400, "standard", "NOTE: Results were performed with Quality Controls.", [
-            ("T. Bilirubin", "Mg/dl", "0.1 - 1.0", 0.1, 1.0),
-            ("D. Bilirubin", "Mg/dl", "Up to 0.25", 0, 0.25),
-            ("I. Bilirubin", "Mg/dl", "0.1 - 0.75", 0.1, 0.75)
-        ]),
-        ("SBR_ALT", "SBR & ALT", "Biochemistry", 700, "standard", "NOTE: Results were performed with Quality Controls.", [
-            ("T. Bilirubin", "Mg/dl", "0.1 - 1.0", 0.1, 1.0),
-            ("D. Bilirubin", "Mg/dl", "Up to 0.25", 0, 0.25),
-            ("S.G.P.T (ALT)", "U/l", "Women: Up to 32 U/l | Men: Up to 40 U/l", 0, 40)
-        ]),
-        ("SCREEN_XMATCH", "SCREENING & CROSS MATCH", "Blood Bank", 1000, "standard", "SAVE LIFE BLOOD DONOR SOCIETY", [
-            ("Blood Bag No", "", "", None, None),
-            ("Donor No", "", "", None, None),
-            ("Patient Name & Group", "", "", None, None),
-            ("Donor Name & Group", "", "", None, None),
-            ("Saline Cross Match", "", "COMPATIBLE", None, None),
-            ("Donor Screening - HBsAg", "", "Negative", None, None),
-            ("Donor Screening - ANTI HCV", "", "Negative", None, None),
-            ("Donor Screening - HIV", "", "Negative", None, None)
-        ]),
-        ("SEMEN_AN", "SEMEN ANALYSIS", "Clinical Pathology", 800, "standard", "", [
-            ("Quantity", "ml", "1.5 - 3.5", 1.5, 3.5),
-            ("Consistency", "", "Semigelatenous", None, None),
-            ("PH", "", "7.3 - 8.8", 7.3, 8.8),
-            ("Liquefaction Time", "Minutes", "14 - 28", 14, 28),
-            ("Total Sperm Count", "Million", "> 50 Million", 50, None),
-            ("Active Motile", "%", "> 60 %", 60, None),
-            ("Sluggish Motile", "%", "< 50 %", None, 50),
-            ("Non Motile (Dead)", "%", "< 20 %", None, 20),
-            ("Pus Cells", "/HPF", "0 - 2 /HPF", 0, 2),
-            ("RBCs", "/HPF", "Nil", None, None)
-        ]),
-        ("S_AMYLASE", "SERUM AMYLASE", "Biochemistry", 1200, "standard", "", [
-            ("Serum Amylase", "U/l", "Upto 90", 0, 90)
-        ]),
-        ("STOOL_RE", "STOOL ANALYSIS", "Clinical Pathology", 350, "standard", "", [
-            ("Colour", "", "Brownish", None, None),
-            ("Consistency", "", "Soft", None, None),
-            ("Mucus", "", "Nil", None, None),
-            ("Blood", "", "Nil", None, None),
-            ("Red. Substances", "", "Nil", None, None),
-            ("PH", "", "Acidic / Neutral", None, None),
-            ("Pus Cells", "/HPF", "02 - 03 /HPF", None, None),
-            ("RBCs", "/HPF", "Nil /HPF", None, None),
-            ("Ova & Parasite", "", "Nil", None, None),
-            ("Fat Globules", "", "Nil", None, None)
-        ]),
-        ("TYPHIDOT", "TYPHIDOT", "Serology", 900, "standard", "INTERPRETATION (If Positive): IgM: Acute stage | IgG & IgM: Middle stage | IgG: Convalescent/past infection.", [
-            ("TYPHOID (IgG)", "", "NEGATIVE", None, None),
-            ("TYPHOID (IgM)", "", "NEGATIVE", None, None)
-        ]),
-        ("UREA_CREAT", "UREA & CREATININE", "Biochemistry", 600, "standard", "Results were performed with Quality control.", [
-            ("Urea", "mg/dl", "15 - 45 mg/dl", 15, 45),
-            ("Serum Creatinine", "mg/dl", "M: 0.7 - 1.4 | F: 0.7 - 1.2", 0.7, 1.4)
-        ]),
-        ("BLOOD_UREA_SUGAR", "BLOOD UREA & SUGAR", "Biochemistry", 450, "standard", "* Results were performed with Quality control.", [
-            ("Glucose Fasting", "Mg/dl", "Adults: 70-110 | Child: 70-127 | Newborn: 36-158", 70, 110),
-            ("Glucose Random", "Mg/dl", "Adults: 75-160 | Diabetic: 80-180", 75, 160),
-            ("Urea", "Mg/dl", "15 - 45 mg/dl", 15, 45)
-        ]),
-        ("URIC_ACID", "SERUM URIC ACID", "Biochemistry", 400, "standard", "* Results were performed with Quality control.", [
-            ("Uric Acid", "mg/dl", "M: 3.5 - 7.2 | F: 2.5 - 6.0", 2.5, 7.2)
-        ]),
-        ("URINE_RE", "URINE ANALYSIS", "Clinical Pathology", 300, "standard", "", [
-            ("Physical - Colour", "", "Yellow", None, None),
-            ("Physical - Specific Gravity", "", "1.005 - 1.030", 1.005, 1.030),
-            ("Physical - PH", "", "5.0 - 7.0", 5.0, 7.0),
-            ("Physical - Albumin", "", "Nil", None, None),
-            ("Physical - Glucose", "", "Nil", None, None),
-            ("Microscopic - RBCs", "/HPF", "0 - 2", None, None),
-            ("Microscopic - Pus Cells", "/HPF", "0 - 5", None, None),
-            ("Microscopic - Epithelial Cells", "/HPF", "0 - 1", None, None),
-            ("Microscopic - Calcium Oxalate", "/HPF", "Nil", None, None),
-            ("Microscopic - Amorphous Urates", "/HPF", "Nil", None, None),
-            ("Microscopic - Granular Casts", "/HPF", "Nil", None, None),
-            ("Microscopic - M Threads", "/HPF", "Nil", None, None),
-            ("Microscopic - Others (Bacteria)", "/HPF", "Nil", None, None)
-        ]),
-        ("VDRL", "SEROLOGY (VDRL / RPR)", "Serology", 500, "standard", "", [
-            ("VDRL / RPR", "", "Negative", None, None)
-        ]),
-        ("WIDAL", "WIDAL TEST", "Serology", 600, "standard", "", [
-            ("Widal TO", "", "1 / 80", None, None),
-            ("Widal TH", "", "1 / 80", None, None)
         ]),
     ]
 
     for code, name, cat, fee, layout, note, params in seed_tests:
-        cur.execute("""
+        cur.execute(
+            """
             INSERT OR IGNORE INTO test_catalog (test_code, test_name, category, fee, layout_type, default_note)
             VALUES (?, ?, ?, ?, ?, ?)
-        """, (code, name, cat, fee, layout, note))
-
+            """,
+            (code, name, cat, fee, layout, note),
+        )
         cur.execute("SELECT id FROM test_catalog WHERE test_code = ?", (code,))
         tid = cur.fetchone()["id"]
-
         cur.execute("SELECT COUNT(*) as cnt FROM test_parameters WHERE test_id = ?", (tid,))
         if cur.fetchone()["cnt"] == 0:
             for idx, (pname, unit, nr, mn, mx) in enumerate(params, start=1):
-                cur.execute("""
+                cur.execute(
+                    """
                     INSERT INTO test_parameters (test_id, param_name, unit, normal_range, min_val, max_val, sort_order)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, (tid, pname, unit, nr, mn, mx, idx))
+                    """,
+                    (tid, pname, unit, nr, mn, mx, idx),
+                )
 
     conn.commit()
     conn.close()
@@ -369,7 +321,7 @@ def verify_user(username, password):
     conn = get_conn()
     row = conn.execute(
         "SELECT * FROM users WHERE username = ? AND password_hash = ? AND is_active = 1",
-        (username.strip(), hash_pw(password))
+        (username.strip(), hash_pw(password)),
     ).fetchone()
     conn.close()
     return dict(row) if row else None
@@ -384,20 +336,21 @@ def next_lab_no():
 
 
 def backup_database(target_dir=None):
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    db_path = os.path.join(base_dir, "pathology_lab.db")
-    out_dir = target_dir or os.path.join(base_dir, "backups")
+    out_dir = target_dir or os.path.join(APP_DIR, "backups")
     os.makedirs(out_dir, exist_ok=True)
-    if not os.path.exists(db_path):
+    if not os.path.exists(DB_PATH):
         return None
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     dest_path = os.path.join(out_dir, f"pathology_lab_backup_{stamp}.db")
-    shutil.copy2(db_path, dest_path)
+    shutil.copy2(DB_PATH, dest_path)
     return dest_path
+
 
 def get_all_doctors():
     conn = get_conn()
-    rows = conn.execute("SELECT id, name, COALESCE(specialty, '') AS specialty, COALESCE(phone, '') AS phone FROM doctors ORDER BY name").fetchall()
+    rows = conn.execute(
+        "SELECT id, name, COALESCE(specialty, '') AS specialty, COALESCE(phone, '') AS phone FROM doctors ORDER BY name"
+    ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -411,12 +364,12 @@ def save_doctor_record(doc_id, name, specialty="", phone=""):
     if doc_id:
         cur.execute(
             "UPDATE doctors SET name=?, specialty=?, phone=? WHERE id=?",
-            (clean_name, (specialty or "").strip(), (phone or "").strip(), int(doc_id))
+            (clean_name, (specialty or "").strip(), (phone or "").strip(), int(doc_id)),
         )
     else:
         cur.execute(
             "INSERT INTO doctors (name, specialty, phone) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET specialty=excluded.specialty, phone=excluded.phone",
-            (clean_name, (specialty or "").strip(), (phone or "").strip())
+            (clean_name, (specialty or "").strip(), (phone or "").strip()),
         )
     conn.commit()
     conn.close()
@@ -461,10 +414,13 @@ def generate_time_key(days_valid=30, label="", created_by="admin"):
     p2 = secrets.token_hex(2).upper()
     key_str = f"LAB-{d}D-{p1}-{p2}"
     conn = get_conn()
-    conn.execute("""
+    conn.execute(
+        """
         INSERT INTO license_keys (license_key, label, days_valid, expires_at, is_active, created_by, created_at)
         VALUES (?, ?, ?, ?, 1, ?, ?)
-    """, (key_str, (label or "").strip(), d, exp_dt.strftime("%Y-%m-%d %H:%M:%S"), created_by, now_dt.strftime("%Y-%m-%d %H:%M:%S")))
+        """,
+        (key_str, (label or "").strip(), d, exp_dt.strftime("%Y-%m-%d %H:%M:%S"), created_by, now_dt.strftime("%Y-%m-%d %H:%M:%S")),
+    )
     conn.commit()
     conn.close()
     return key_str, exp_dt.strftime("%Y-%m-%d %H:%M:%S")
@@ -473,11 +429,13 @@ def generate_time_key(days_valid=30, label="", created_by="admin"):
 def list_license_keys():
     init_license_keys()
     conn = get_conn()
-    rows = conn.execute("""
+    rows = conn.execute(
+        """
         SELECT id, license_key, label, days_valid, expires_at, is_active, created_by, created_at
         FROM license_keys
         ORDER BY id DESC
-    """).fetchall()
+        """
+    ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -519,3 +477,83 @@ def validate_license_key(key_value):
     return True, f"Valid key (Expires: {row['expires_at']})"
 
 
+def get_dashboard_metrics():
+    conn = get_conn()
+    orders = [dict(r) for r in conn.execute("SELECT * FROM lab_orders ORDER BY id DESC").fetchall()]
+    srow = conn.execute("SELECT monthly_target FROM lab_settings WHERE id = 1").fetchone()
+    monthly_target = float(srow["monthly_target"] or 50000) if srow else 50000.0
+
+    gross = 0.0
+    disc = 0.0
+    paid = 0.0
+    completed = 0
+    pending = 0
+    by_date = {}
+    by_doc = {}
+
+    for o in orders:
+        f = float(o.get("total_fee") or 0)
+        d = float(o.get("discount") or 0)
+        p = float(o.get("paid_amount") or 0)
+        net = max(0.0, f - d)
+        gross += f
+        disc += d
+        paid += p
+        if o.get("status") == "Completed":
+            completed += 1
+        else:
+            pending += 1
+
+        dt_key = o.get("reporting_date") or o.get("collection_date") or "Today"
+        if dt_key not in by_date:
+            by_date[dt_key] = {"date": dt_key, "net": 0.0, "collected": 0.0, "orders": 0}
+        by_date[dt_key]["net"] += net
+        by_date[dt_key]["collected"] += p
+        by_date[dt_key]["orders"] += 1
+
+        ref = (o.get("ref_by") or "Self").strip() or "Self"
+        if ref not in by_doc:
+            by_doc[ref] = {"name": ref, "count": 0, "revenue": 0.0}
+        by_doc[ref]["count"] += 1
+        by_doc[ref]["revenue"] += net
+
+    net_billing = max(0.0, gross - disc)
+    due = max(0.0, net_billing - paid)
+    target_pct = min(100, int(round((net_billing / monthly_target) * 100))) if monthly_target > 0 else 0
+
+    cats = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT COALESCE(c.category, 'General') AS category,
+                   COUNT(DISTINCT r.order_id || '-' || r.test_id) AS test_count
+            FROM order_results r
+            LEFT JOIN test_catalog c ON c.id = r.test_id
+            GROUP BY COALESCE(c.category, 'General')
+            ORDER BY test_count DESC
+            LIMIT 6
+            """
+        ).fetchall()
+    ]
+    tests_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM test_catalog").fetchone()["cnt"]
+    docs_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM doctors").fetchone()["cnt"]
+    conn.close()
+
+    return {
+        "total_orders": len(orders),
+        "completed": completed,
+        "pending": pending,
+        "tests_count": tests_cnt,
+        "doctors_count": docs_cnt,
+        "gross": gross,
+        "discount": disc,
+        "net_billing": net_billing,
+        "collected": paid,
+        "pending_due": due,
+        "monthly_target": monthly_target,
+        "target_pct": target_pct,
+        "trend": list(reversed(list(by_date.values())))[-8:],
+        "categories": cats,
+        "top_doctors": sorted(by_doc.values(), key=lambda x: x["revenue"], reverse=True)[:5],
+        "recent_orders": orders[:8],
+    }

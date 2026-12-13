@@ -11,6 +11,15 @@ from database import (
     set_license_key_active,
     delete_license_key,
 )
+from ui_effects import (
+    COLORS,
+    SoundEngine,
+    SplashScreen,
+    HoverButton,
+    GlassCard,
+    configure_modern_ttk_style,
+    load_icon,
+)
 
 
 def generate_custom_duration_key(days: int, hours: int, label: str = "", created_by: str = "owner_secret"):
@@ -49,101 +58,98 @@ def generate_custom_duration_key(days: int, hours: int, label: str = "", created
 
 
 class SecretKeyGeneratorApp(tk.Tk):
-    def __init__(self):
+    def __init__(self, sound=None):
         super().__init__()
         init_db()
         init_license_keys()
+        self.sound = sound or SoundEngine()
+        self._icons = {}
 
         self.title("Pathology Lab Pro - Private Key Generator (Owner Only)")
-        self.geometry("820x520")
+        w, h = 840, 540
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        self.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}")
         self.minsize(760, 480)
-        self.configure(bg="#0B192C")
+        self.configure(bg=COLORS["bg_canvas"])
+        configure_modern_ttk_style(self)
 
-        style = ttk.Style(self)
-        style.theme_use("clam")
-        style.configure("Treeview", rowheight=28, font=("Segoe UI", 9), background="#FFFFFF", fieldbackground="#FFFFFF")
-        style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"), background="#E2E8F0", foreground="#0F172A")
-
-        header = tk.Frame(self, bg="#0F2942", padx=18, pady=14)
+        header = tk.Frame(self, bg=COLORS["navy_deep"], padx=20, pady=14)
         header.pack(fill="x")
+        emblem = load_icon("lab_emblem.png", self._icons)
+        if emblem:
+            tk.Label(header, image=emblem, bg=COLORS["navy_deep"]).pack(side="left", padx=(0, 12))
+        htxt = tk.Frame(header, bg=COLORS["navy_deep"])
+        htxt.pack(side="left", fill="x")
         tk.Label(
-            header,
+            htxt,
             text="PRIVATE ACCESS KEY GENERATOR",
             font=("Segoe UI", 14, "bold"),
-            bg="#0F2942",
+            bg=COLORS["navy_deep"],
             fg="#FFFFFF",
         ).pack(anchor="w")
         tk.Label(
-            header,
-            text="Sirf owner ke liye tool — is se time-limited access keys ban kar database mein save hoti hain.",
+            htxt,
+            text="Owner-only access tool — time-limited keys automatically save into pathology_lab.db",
             font=("Segoe UI", 9),
-            bg="#0F2942",
-            fg="#94A3B8",
+            bg=COLORS["navy_deep"],
+            fg="#67E8F9",
         ).pack(anchor="w", pady=(2, 0))
 
-        body = tk.Frame(self, bg="#F1F5F9", padx=16, pady=14)
+        body = tk.Frame(self, bg=COLORS["bg_canvas"], padx=18, pady=14)
         body.pack(fill="both", expand=True)
 
-        # Row 1: Key generation controls
-        row1 = tk.Frame(body, bg="#FFFFFF", bd=1, relief="solid", padx=14, pady=12)
+        row1 = GlassCard(body, padx=14, pady=12)
         row1.pack(fill="x", pady=(0, 10))
+        r1 = tk.Frame(row1, bg=COLORS["card_bg"])
+        r1.pack(fill="x")
 
         self.var_days = tk.StringVar(value="30")
         self.var_hours = tk.StringVar(value="0")
         self.var_label = tk.StringVar()
         self.var_out = tk.StringVar()
 
-        tk.Label(row1, text="Days:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#0F172A").pack(side="left", padx=(0, 4))
-        ttk.Entry(row1, textvariable=self.var_days, width=7, font=("Segoe UI", 10)).pack(side="left", padx=(0, 12))
+        tk.Label(r1, text="Days:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).pack(side="left", padx=(0, 4))
+        ttk.Entry(r1, textvariable=self.var_days, width=7, font=("Segoe UI", 10)).pack(side="left", padx=(0, 12))
 
-        tk.Label(row1, text="Extra Hours:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#0F172A").pack(side="left", padx=(0, 4))
-        ttk.Entry(row1, textvariable=self.var_hours, width=7, font=("Segoe UI", 10)).pack(side="left", padx=(0, 12))
+        tk.Label(r1, text="Extra Hours:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).pack(side="left", padx=(0, 4))
+        ttk.Entry(r1, textvariable=self.var_hours, width=7, font=("Segoe UI", 10)).pack(side="left", padx=(0, 12))
 
-        tk.Label(row1, text="Client / Note:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#0F172A").pack(side="left", padx=(0, 4))
-        ttk.Entry(row1, textvariable=self.var_label, width=24, font=("Segoe UI", 10)).pack(side="left", padx=(0, 12))
+        tk.Label(r1, text="Client / Note:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).pack(side="left", padx=(0, 4))
+        ttk.Entry(r1, textvariable=self.var_label, width=24, font=("Segoe UI", 10)).pack(side="left", padx=(0, 12))
 
-        tk.Button(
-            row1,
+        HoverButton(
+            r1,
             text="Generate Secret Key",
-            bg="#0284C7",
-            fg="#FFFFFF",
-            activebackground="#0369A1",
-            activeforeground="#FFFFFF",
-            font=("Segoe UI", 9, "bold"),
-            relief="flat",
-            padx=14,
-            pady=6,
-            cursor="hand2",
             command=self.do_generate,
+            bg=COLORS["teal"],
+            hover_bg="#0369A1",
+            sound=self.sound,
         ).pack(side="right")
 
-        # Row 2: Output key + Copy
-        row2 = tk.Frame(body, bg="#FFFFFF", bd=1, relief="solid", padx=14, pady=10)
+        row2 = GlassCard(body, padx=14, pady=10)
         row2.pack(fill="x", pady=(0, 10))
+        r2 = tk.Frame(row2, bg=COLORS["card_bg"])
+        r2.pack(fill="x")
 
-        tk.Label(row2, text="Generated Key:", font=("Segoe UI", 9, "bold"), bg="#FFFFFF", fg="#0F172A").pack(side="left", padx=(0, 8))
-        ttk.Entry(row2, textvariable=self.var_out, width=36, font=("Consolas", 11, "bold"), state="readonly").pack(side="left", padx=(0, 10))
-
-        tk.Button(
-            row2,
+        tk.Label(r2, text="Generated Key:", font=("Segoe UI", 9, "bold"), bg=COLORS["card_bg"], fg=COLORS["text_dark"]).pack(side="left", padx=(0, 8))
+        ttk.Entry(r2, textvariable=self.var_out, width=36, font=("Consolas", 11, "bold"), state="readonly").pack(side="left", padx=(0, 10))
+        HoverButton(
+            r2,
             text="Copy Key",
-            bg="#0F2942",
-            fg="#FFFFFF",
-            font=("Segoe UI", 9, "bold"),
-            relief="flat",
-            padx=12,
-            pady=4,
-            cursor="hand2",
             command=self.do_copy,
+            bg=COLORS["navy"],
+            hover_bg=COLORS["navy_mid"],
+            pady=5,
+            sound=self.sound,
         ).pack(side="left")
 
-        # Table of keys
-        tbl_wrap = tk.Frame(body, bg="#FFFFFF", bd=1, relief="solid", padx=10, pady=10)
+        tbl_wrap = GlassCard(body, padx=10, pady=10)
         tbl_wrap.pack(fill="both", expand=True)
 
         cols = ("id", "key", "label", "expires", "status")
         self.tree = ttk.Treeview(tbl_wrap, columns=cols, show="headings", height=10)
-        for col, w, title in [
+        for col, w_col, title in [
             ("id", 50, "ID"),
             ("key", 210, "KEY"),
             ("label", 220, "CLIENT / NOTE"),
@@ -151,64 +157,16 @@ class SecretKeyGeneratorApp(tk.Tk):
             ("status", 100, "STATUS"),
         ]:
             self.tree.heading(col, text=title)
-            self.tree.column(col, width=w, anchor="w" if col in ("key", "label") else "center")
+            self.tree.column(col, width=w_col, anchor="w" if col in ("key", "label") else "center")
         self.tree.pack(fill="both", expand=True)
 
-        # Bottom action buttons
-        btns = tk.Frame(body, bg="#F1F5F9", pady=8)
+        btns = tk.Frame(body, bg=COLORS["bg_canvas"], pady=8)
         btns.pack(fill="x")
 
-        tk.Button(
-            btns,
-            text="Disable Key",
-            bg="#D97706",
-            fg="#FFFFFF",
-            font=("Segoe UI", 9, "bold"),
-            relief="flat",
-            padx=12,
-            pady=5,
-            cursor="hand2",
-            command=lambda: self.toggle_key(0),
-        ).pack(side="left", padx=(0, 8))
-
-        tk.Button(
-            btns,
-            text="Enable Key",
-            bg="#16A34A",
-            fg="#FFFFFF",
-            font=("Segoe UI", 9, "bold"),
-            relief="flat",
-            padx=12,
-            pady=5,
-            cursor="hand2",
-            command=lambda: self.toggle_key(1),
-        ).pack(side="left", padx=(0, 8))
-
-        tk.Button(
-            btns,
-            text="Delete Key",
-            bg="#DC2626",
-            fg="#FFFFFF",
-            font=("Segoe UI", 9, "bold"),
-            relief="flat",
-            padx=12,
-            pady=5,
-            cursor="hand2",
-            command=self.remove_key,
-        ).pack(side="left")
-
-        tk.Button(
-            btns,
-            text="Refresh",
-            bg="#334155",
-            fg="#FFFFFF",
-            font=("Segoe UI", 9, "bold"),
-            relief="flat",
-            padx=14,
-            pady=5,
-            cursor="hand2",
-            command=self.refresh_list,
-        ).pack(side="right")
+        HoverButton(btns, text="Disable Key", command=lambda: self.toggle_key(0), bg="#D97706", hover_bg="#B45309", pady=5, sound=self.sound).pack(side="left", padx=(0, 8))
+        HoverButton(btns, text="Enable Key", command=lambda: self.toggle_key(1), bg="#16A34A", hover_bg="#15803D", pady=5, sound=self.sound).pack(side="left", padx=(0, 8))
+        HoverButton(btns, text="Delete Key", command=self.remove_key, bg="#DC2626", hover_bg="#B91C1C", pady=5, sound=self.sound).pack(side="left")
+        HoverButton(btns, text="Refresh", command=self.refresh_list, bg="#334155", hover_bg="#1E293B", pady=5, sound=self.sound).pack(side="right")
 
         self.refresh_list()
 
@@ -217,10 +175,12 @@ class SecretKeyGeneratorApp(tk.Tk):
             d = int(self.var_days.get().strip() or 0)
             h = int(self.var_hours.get().strip() or 0)
         except ValueError:
+            self.sound.play("error")
             messagebox.showwarning("Invalid Input", "Days aur Hours mein sirf whole numbers likhein.")
             return
 
         if d <= 0 and h <= 0:
+            self.sound.play("error")
             messagebox.showwarning("Invalid Duration", "Kam az kam 1 Day ya 1 Hour dein.")
             return
 
@@ -228,15 +188,18 @@ class SecretKeyGeneratorApp(tk.Tk):
         self.var_out.set(key_str)
         self.var_label.set("")
         self.refresh_list()
+        self.sound.play("success")
         messagebox.showinfo("Secret Key Ready", f"Key: {key_str}\nExpires: {exp_str}")
 
     def do_copy(self):
         txt = self.var_out.get().strip()
         if not txt:
+            self.sound.play("error")
             messagebox.showwarning("Empty", "Pehle koi key generate karein.")
             return
         self.clipboard_clear()
         self.clipboard_append(txt)
+        self.sound.play("success")
         messagebox.showinfo("Copied", "Key clipboard par copy ho gayi hai!")
 
     def toggle_key(self, flag: int):
@@ -272,15 +235,19 @@ class SecretKeyGeneratorApp(tk.Tk):
             self.tree.insert(
                 "",
                 "end",
-                values=(
-                    r["id"],
-                    r["license_key"],
-                    r["label"] or "-",
-                    r["expires_at"],
-                    status,
-                ),
+                values=(r["id"], r["license_key"], r["label"] or "-", r["expires_at"], status),
             )
 
 
+def launch_key_gen():
+    sound = SoundEngine()
+    SplashScreen(
+        title_text="SECRET KEY GENERATOR",
+        subtitle_text="Owner Access & License Manager",
+        sound=sound,
+        on_done=lambda: SecretKeyGeneratorApp(sound=sound).mainloop(),
+    ).mainloop()
+
+
 if __name__ == "__main__":
-    SecretKeyGeneratorApp().mainloop()
+    launch_key_gen()

@@ -381,12 +381,21 @@ export function AdminAccessView() {
         </GlassPanel>
 
         <GlassPanel className="lg:col-span-5">
-          <div className="flex items-center gap-2 border-b border-slate-200/75 pb-3">
-            <FileCode2 className="h-5 w-5 text-sky-700" />
-            <div>
-              <h2 className="font-display text-base font-bold text-slate-900">Fixed Windows Desktop Source</h2>
-              <p className="text-xs text-slate-500">Includes fixed secret_key_gen.py (8.5 TclError resolved) & build_exes.bat</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 pb-3">
+            <div className="flex items-center gap-2">
+              <FileCode2 className="h-5 w-5 text-sky-700" />
+              <div>
+                <h2 className="font-display text-base font-bold text-slate-900">Fixed Windows Desktop Source</h2>
+                <p className="text-xs text-slate-500">Splash screen, sound effects, charts & fixed 8.5 TclError</p>
+              </div>
             </div>
+            <TactileButton
+              onClick={() => downloadProtectedFile('/api/desktop/download-zip', 'PathologyLabPro_Source_Bundle.zip')}
+              className="h-8 px-3 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download .zip</span>
+            </TactileButton>
           </div>
 
           <div className="mt-4 divide-y divide-slate-200/60">
