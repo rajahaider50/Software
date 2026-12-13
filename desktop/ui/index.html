@@ -15,22 +15,23 @@
     <div class="noise-layer"></div>
   </div>
 
-  <!-- Pointer Aura & Coral Trailing Dot (disabled while typing & on Result Entry) -->
+  <!-- Pointer Background Aura (click ripple replaces trailing dot; disabled while typing & on Result Entry) -->
   <div id="cursor-glow" class="cursor-glow" aria-hidden="true"></div>
-  <div id="cursor-dot" class="cursor-dot" aria-hidden="true"></div>
 
   <!-- SCR-01: 3.2s Layered Homigo Care Brand Intro (Click or Esc to skip) -->
   <div id="intro-overlay" class="intro-overlay" role="dialog" aria-label="Homigo Care Welcome Intro">
     <div class="intro-aurora-1"></div>
     <div class="intro-aurora-2"></div>
-    <div class="intro-stage">
-      <img class="intro-layer layer-roof" src="assets/brand/roof.png" alt="" />
-      <img class="intro-layer layer-hand-l" src="assets/brand/hand_left.png" alt="" />
-      <img class="intro-layer layer-hand-r" src="assets/brand/hand_right.png" alt="" />
-      <img class="intro-layer layer-heart" src="assets/brand/heart.png" alt="" />
-      <img class="intro-layer layer-swoosh" src="assets/brand/swoosh.png" alt="" />
-      <img class="intro-layer layer-wordmark" src="assets/brand/wordmark.png" alt="Homigo Care" />
-      <img class="intro-layer layer-tagline" src="assets/brand/tagline.png" alt="Because Care Begins at Home" />
+    <div class="intro-stack">
+      <div class="intro-stage">
+        <img class="intro-layer layer-roof" src="assets/brand/roof.png" alt="" />
+        <img class="intro-layer layer-hand-l" src="assets/brand/hand_left.png" alt="" />
+        <img class="intro-layer layer-hand-r" src="assets/brand/hand_right.png" alt="" />
+        <img class="intro-layer layer-heart" src="assets/brand/heart.png" alt="" />
+        <img class="intro-layer layer-swoosh" src="assets/brand/swoosh.png" alt="" />
+      </div>
+      <img class="intro-wordmark layer-wordmark" src="assets/brand/wordmark.png" alt="Homigo Care" />
+      <img class="intro-tagline layer-tagline" src="assets/brand/tagline.png" alt="Because Care Begins at Home" />
     </div>
     <span class="intro-skip">Click anywhere or press Esc to skip</span>
   </div>

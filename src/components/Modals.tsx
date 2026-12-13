@@ -522,13 +522,39 @@ export function LicenseActivateModal({
                   className="font-mono-num h-10 w-full rounded-[10px] border border-[#D6E8EB] px-3 text-sm uppercase text-[#0B3B45]"
                 />
               </div>
-              <div className="flex justify-end gap-2">
-                <TactileButton type="button" variant="secondary" onClick={onClose}>
-                  Close
-                </TactileButton>
-                <TactileButton type="submit" disabled={saving}>
-                  {saving ? 'Activating...' : 'Activate Key'}
-                </TactileButton>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {status?.activated ? (
+                  <TactileButton
+                    type="button"
+                    variant="secondary"
+                    disabled={saving}
+                    onClick={async () => {
+                      setSaving(true);
+                      setMsg(null);
+                      try {
+                        const res = await apiFetch<{ message: string }>('/api/license-keys/deactivate', { method: 'POST' });
+                        setMsg({ ok: true, text: res.message });
+                        onActivated();
+                      } catch (err) {
+                        setMsg({ ok: false, text: (err as Error).message });
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                  >
+                    Deactivate
+                  </TactileButton>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <TactileButton type="button" variant="secondary" onClick={onClose}>
+                    Close
+                  </TactileButton>
+                  <TactileButton type="submit" disabled={saving}>
+                    {saving ? 'Activating...' : 'Activate Key'}
+                  </TactileButton>
+                </div>
               </div>
             </form>
           ) : (
@@ -764,7 +790,7 @@ export function PrintPreviewModal({
               {settings.show_header !== 0 ? (
                 <div className="flex items-center justify-center gap-3 border-b-2 border-[#09677E] pb-3 text-center">
                   <img
-                    src={settings.logo_path || '/brand/logo_full.png'}
+                    src={settings.logo_path || '/brand/logo_mark.png'}
                     alt="Lab Logo"
                     className="h-11 w-11 object-contain"
                   />
@@ -842,7 +868,7 @@ export function PrintPreviewModal({
             <div className="font-mono-num mx-auto w-80 rounded-xl border border-dashed border-[#64748B] bg-white p-5 text-xs text-[#0B3B45] shadow-sm">
               <div className="border-b border-dashed border-[#94A3B8] pb-3 text-center">
                 <img
-                  src={settings.logo_path || '/brand/logo_full.png'}
+                  src={settings.logo_path || '/brand/logo_mark.png'}
                   alt="Logo"
                   className="mx-auto mb-1.5 h-9 w-9 object-contain"
                 />
@@ -919,10 +945,10 @@ export function MasterSetupWizardModal({
 
         <div className="grid sm:grid-cols-12">
           <div className="flex flex-col justify-between bg-gradient-to-b from-[#06333F] via-[#09677E] to-[#22B3BE] p-5 text-white sm:col-span-4">
-            <div className="rounded-2xl bg-white p-3 text-center shadow-sm">
-              <img src="/brand/logo_full.png" alt="Homigo Care" className="mx-auto h-16 w-16 object-contain" />
-              <p className="mt-2 font-display text-xs font-bold text-[#06333F]">HOMIGO CARE</p>
-              <p className="text-[10px] font-semibold text-[#09677E]">Master Setup v8.0</p>
+            <div className="rounded-2xl bg-white p-3.5 text-center shadow-sm">
+              <img src="/brand/logo_mark.png" alt="Homigo Care" className="mx-auto h-20 w-20 object-contain" />
+              <img src="/brand/wordmark.png" alt="HOMIGO CARE" className="mx-auto mt-2.5 h-4 w-auto object-contain" />
+              <p className="mt-1 text-[10px] font-semibold text-[#09677E]">Master Setup v8.0</p>
             </div>
             <div className="mt-6 space-y-1.5 text-[11px] text-white/85">
               <p className={step === 1 ? 'font-bold text-white' : 'opacity-70'}>1. Welcome & Release Notes</p>

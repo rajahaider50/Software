@@ -7,11 +7,10 @@ window.HC_MOTION = (() => {
   let isTyping = false;
   let typingTimer = null;
   let glowEl = null;
-  let dotEl = null;
   let tx = -300, ty = -300;
   let gx = -300, gy = -300;
-  let dx = -300, dy = -300;
   let rafId = null;
+  let clickWired = false;
 
   const sounds = {
     click: "assets/sounds/click.wav",
@@ -47,17 +46,36 @@ window.HC_MOTION = (() => {
   }
 
   function updateGlowVisibility() {
-    if (!glowEl || !dotEl) return;
+    if (!glowEl) return;
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const hide = reduced || vfxMode !== "Full" || isTyping || activeScreen === "results";
     glowEl.classList.toggle("is-active", !hide && tx > -100);
-    dotEl.classList.toggle("is-active", !hide && tx > -100);
+  }
+
+  function spawnClickBurst(x, y) {
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || vfxMode === "Off") return;
+    const burst = document.createElement("div");
+    burst.className = "hc-click-burst";
+    burst.setAttribute("aria-hidden", "true");
+    burst.style.left = `${x}px`;
+    burst.style.top = `${y}px`;
+    burst.innerHTML = '<span class="hc-click-halo"></span><span class="hc-click-ring-outer"></span><span class="hc-click-ring-inner"></span>';
+    document.body.appendChild(burst);
+    setTimeout(() => burst.remove(), 550);
   }
 
   function initCursorGlow() {
+    if (!clickWired) {
+      clickWired = true;
+      window.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 && e.pointerType === "mouse") return;
+        spawnClickBurst(e.clientX, e.clientY);
+      }, { passive: true });
+    }
+
     glowEl = document.getElementById("cursor-glow");
-    dotEl = document.getElementById("cursor-dot");
-    if (!glowEl || !dotEl) return;
+    if (!glowEl) return;
 
     window.addEventListener("pointermove", (e) => {
       tx = e.clientX;
@@ -95,10 +113,7 @@ window.HC_MOTION = (() => {
       if (!document.hidden && vfxMode === "Full" && activeScreen !== "results" && !isTyping) {
         gx += (tx - gx) * 0.15;
         gy += (ty - gy) * 0.15;
-        dx += (tx - dx) * 0.28;
-        dy += (ty - dy) * 0.28;
         glowEl.style.transform = `translate3d(${gx}px, ${gy}px, 0) translate(-50%, -50%)`;
-        dotEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) translate(-50%, -50%)`;
       }
       rafId = requestAnimationFrame(tick);
     }

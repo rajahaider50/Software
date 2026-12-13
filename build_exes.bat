@@ -3,6 +3,11 @@ echo ==================================================================
 echo   Building Homigo Care Lab Suite v8.0 (Master Setup + Key Manager)
 echo ==================================================================
 python -m pip install --upgrade pip pyinstaller reportlab pywebview
+if not exist "dist" mkdir "dist"
+if not exist "installer\MicrosoftEdgeWebview2Setup.exe" (
+  echo Checking Microsoft Edge WebView2 Bootstrapper...
+  powershell -NoProfile -Command "try { Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile 'installer\MicrosoftEdgeWebview2Setup.exe' -UseBasicParsing } catch { Write-Host 'WebView2 offline download skipped - installer will continue cleanly.' }"
+)
 echo.
 echo [1/3] Building SecretKeyGenerator.exe ...
 python -m PyInstaller --clean -y SecretKeyGenerator.spec

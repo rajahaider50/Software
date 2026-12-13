@@ -556,6 +556,23 @@ class LabBridge:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    def deactivate_license(self):
+        try:
+            user = self._require_admin()
+            res = db.deactivate_license_key(actor=user["username"])
+            res["license"] = db.get_license_status()
+            return res
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def validate_license_key(self, key_value):
+        try:
+            self._require_auth()
+            ok, msg = db.validate_license_key(key_value)
+            return {"ok": True, "valid": ok, "message": msg}
+        except Exception as exc:
+            return {"ok": False, "valid": False, "message": str(exc)}
+
 
 class KeyGenBridge:
     """Standalone Owner Secret Key Manager JS bridge for secret_key_web.py."""
@@ -569,7 +586,7 @@ class KeyGenBridge:
     def bootstrap(self):
         db.init_db()
         db.init_license_keys()
-        return {"ok": True, "db_path": db.DB_PATH, "keys": self._all_keys()}
+        return {"ok": True, "db_path": db.DB_PATH, "keys": self._all_keys(), "license": db.get_license_status()}
 
     def _all_keys(self):
         rows = db.list_license_keys()
@@ -585,7 +602,7 @@ class KeyGenBridge:
 
     def list_keys(self):
         try:
-            return {"ok": True, "keys": self._all_keys()}
+            return {"ok": True, "keys": self._all_keys(), "license": db.get_license_status()}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -610,28 +627,46 @@ class KeyGenBridge:
             conn.commit()
             conn.close()
             db.log_activity("key", f"Owner Key Issued: {key_str}", f"{d}d {h}h | {label or 'Client'}", "owner")
-            return {"ok": True, "license_key": key_str, "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S"), "keys": self._all_keys()}
+            return {"ok": True, "license_key": key_str, "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S"), "keys": self._all_keys(), "license": db.get_license_status()}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
     def toggle_key(self, key_id, is_active):
         try:
             db.set_license_key_active(key_id, bool(is_active))
-            return {"ok": True, "keys": self._all_keys()}
+            return {"ok": True, "keys": self._all_keys(), "license": db.get_license_status()}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
     def delete_key(self, key_id):
         try:
             db.delete_license_key(key_id)
-            return {"ok": True, "keys": self._all_keys()}
+            return {"ok": True, "keys": self._all_keys(), "license": db.get_license_status()}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
     def validate_key(self, key_value):
         try:
             ok, msg = db.validate_license_key(key_value)
-            return {"ok": ok, "message": msg}
+            return {"ok": ok, "valid": ok, "message": msg}
+        except Exception as exc:
+            return {"ok": False, "valid": False, "message": str(exc)}
+
+    def activate_key(self, key_value):
+        try:
+            res = db.activate_license_key(key_value, actor="owner")
+            res["license"] = db.get_license_status()
+            res["keys"] = self._all_keys()
+            return res
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+
+    def deactivate_key(self):
+        try:
+            res = db.deactivate_license_key(actor="owner")
+            res["license"] = db.get_license_status()
+            res["keys"] = self._all_keys()
+            return res
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
 

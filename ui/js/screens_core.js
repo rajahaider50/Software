@@ -52,16 +52,14 @@ window.HC_SCREENS_CORE = (() => {
 
     const aside = h("aside", { class: "auth-aside" }, [
       h("div", {}, [
-        h("div", { style: "display:flex;align-items:center;gap:12px;margin-bottom:24px;" }, [
-          h("div", { class: "auth-logo-box" }, [
-            h("img", { src: "assets/brand/logo_full.png", alt: "Homigo Care Logo", style: "width:100%;height:100%;object-fit:contain;" }),
-          ]),
-          h("div", {}, [
-            h("div", { style: "font-size:18px;font-weight:700;color:#fff;", text: "HOMIGO CARE" }),
-            h("div", { style: "font-size:12px;color:rgba(255,255,255,0.75);", text: "Diagnostic Lab Suite" }),
+        h("div", { style: "display:flex;align-items:center;gap:12px;margin-bottom:20px;background:rgba(255,255,255,0.96);padding:12px 14px;border-radius:16px;box-shadow:0 8px 20px rgba(0,0,0,0.16);" }, [
+          h("img", { src: "assets/brand/logo_mark.png", alt: "Homigo Care Logo", style: "width:52px;height:52px;object-fit:contain;flex-shrink:0;" }),
+          h("div", { style: "min-width:0;display:flex;flex-direction:column;gap:5px;" }, [
+            h("img", { src: "assets/brand/wordmark.png", alt: "HOMIGO CARE", style: "height:18px;width:auto;max-width:100%;object-fit:contain;object-position:left;" }),
+            h("img", { src: "assets/brand/tagline.png", alt: "Because Care Begins at Home", style: "height:12px;width:auto;max-width:100%;object-fit:contain;object-position:left;" }),
           ]),
         ]),
-        h("h2", { style: "margin:0 0 8px;font-size:22px;font-weight:700;line-height:1.25;color:#fff;", text: "Because Care Begins at Home" }),
+        h("h2", { style: "margin:0 0 8px;font-size:21px;font-weight:700;line-height:1.25;color:#fff;", text: "Diagnostic Lab Suite v8.0" }),
         h("p", { style: "margin:0;font-size:13px;line-height:1.55;color:rgba(255,255,255,0.78);", text: "Offline clinical laboratory billing, automated flagging, doctors referral CRM, and high-precision A4 reporting." }),
       ]),
       h("div", { class: "auth-ecg-wrap" }, [
@@ -92,7 +90,37 @@ window.HC_SCREENS_CORE = (() => {
 
       if (tab === "signin") {
         const uInput = h("input", { class: "input", type: "text", placeholder: "Enter your username", autocomplete: "username" });
-        const pInput = h("input", { class: "input", type: "password", placeholder: "Enter your password", autocomplete: "current-password" });
+        const pInput = h("input", { class: "input", type: "password", placeholder: "Enter your password", autocomplete: "current-password", style: "padding-right:64px;" });
+        const togglePwBtn = h("button", {
+          type: "button",
+          class: "btn btn-quiet btn-sm",
+          style: "position:absolute;right:4px;top:50%;transform:translateY(-50%);height:30px;padding:0 9px;font-size:11px;",
+          text: "Show",
+          onclick: () => {
+            const isHidden = pInput.type === "password";
+            pInput.type = isHidden ? "text" : "password";
+            togglePwBtn.textContent = isHidden ? "Hide" : "Show";
+          },
+        });
+        const pwWrap = h("div", { style: "position:relative;" }, [pInput, togglePwBtn]);
+        const quickRow = h("div", {
+          style: "display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--hc-canvas);border:1px solid var(--hc-border);font-size:12px;",
+        }, [
+          h("span", { style: "color:var(--hc-ink-soft);" }, [
+            "Default Admin: ",
+            h("strong", { class: "mono", style: "color:var(--hc-ink);", text: "admin / 1234" }),
+          ]),
+          h("div", { style: "display:flex;gap:6px;" }, [
+            h("button", {
+              type: "button", class: "btn btn-quiet btn-sm", style: "height:26px;padding:0 10px;font-size:11px;", text: "Fill Admin",
+              onclick: () => { uInput.value = "admin"; pInput.value = "1234"; notice.style.display = "none"; },
+            }),
+            h("button", {
+              type: "button", class: "btn btn-quiet btn-sm", style: "height:26px;padding:0 10px;font-size:11px;", text: "Fill Staff",
+              onclick: () => { uInput.value = "staff"; pInput.value = "1234"; notice.style.display = "none"; },
+            }),
+          ]),
+        ]);
         const submitBtn = h("button", { type: "submit", class: "btn btn-primary", style: "width:100%;margin-top:8px;" }, [
           svgSpan(icons().lock(16)),
           h("span", { text: "Sign In to Laboratory" }),
@@ -123,7 +151,8 @@ window.HC_SCREENS_CORE = (() => {
           ]),
           notice,
           h("div", { class: "field-group" }, [h("label", { class: "field-label", text: "Staff Username" }), uInput]),
-          h("div", { class: "field-group" }, [h("label", { class: "field-label", text: "Password" }), pInput]),
+          h("div", { class: "field-group" }, [h("label", { class: "field-label", text: "Password" }), pwWrap]),
+          quickRow,
           submitBtn,
         ]);
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Lock, User, ArrowRight, ShieldCheck, AlertCircle, CheckCircle2, UserPlus } from 'lucide-react';
+import { Lock, User, ArrowRight, ShieldCheck, AlertCircle, CheckCircle2, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { apiFetch, setStoredToken } from '../lib/api';
 import type { AuthUser } from '../types/lab';
 
@@ -8,6 +8,7 @@ export function LoginView({ onSuccess }: { onSuccess: (user: AuthUser) => void }
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -74,17 +75,23 @@ export function LoginView({ onSuccess }: { onSuccess: (user: AuthUser) => void }
         {/* Left Clinical Identity Panel */}
         <div className="glass-sidebar flex flex-col justify-between p-8 text-white lg:col-span-5">
           <div>
-            <div className="flex items-center gap-3.5">
-              <div className="h-12 w-12 overflow-hidden rounded-[14px] bg-white p-1.5 shadow-md">
+            <div className="flex items-center gap-3.5 rounded-2xl bg-white/95 p-3.5 shadow-md">
+              <img
+                src="/brand/logo_mark.png"
+                alt="Homigo Care Emblem"
+                className="h-14 w-14 shrink-0 object-contain"
+              />
+              <div className="min-w-0 flex-1 space-y-1.5">
                 <img
-                  src="/brand/heart.png"
-                  alt="Homigo Care Emblem"
-                  className="h-full w-full object-contain"
+                  src="/brand/wordmark.png"
+                  alt="Homigo Care"
+                  className="h-5 w-auto max-w-full object-contain object-left"
                 />
-              </div>
-              <div>
-                <h2 className="font-display text-lg font-bold tracking-tight text-white">Homigo Care</h2>
-                <p className="text-xs text-[#E3F6F8]">Because Care Begins at Home</p>
+                <img
+                  src="/brand/tagline.png"
+                  alt="Because Care Begins at Home"
+                  className="h-3.5 w-auto max-w-full object-contain object-left"
+                />
               </div>
             </div>
 
@@ -206,14 +213,53 @@ export function LoginView({ onSuccess }: { onSuccess: (user: AuthUser) => void }
                     <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#4A6670]" />
                     <input
                       id="login-password"
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
                       autoComplete="current-password"
-                      className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white pr-4 pl-10 text-sm text-[#0B3B45] transition-colors focus:border-[#09677E] focus:outline-none"
+                      className="h-10 w-full rounded-[10px] border border-[#D6E8EB] bg-white pr-10 pl-10 text-sm text-[#0B3B45] transition-colors focus:border-[#09677E] focus:outline-none"
                       placeholder="Enter your password"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-md p-1 text-[#4A6670] hover:bg-[#F4FAFB] hover:text-[#0B3B45]"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#D6E8EB] bg-[#F4FAFB] px-3 py-2 text-xs">
+                  <span className="text-[#4A6670]">
+                    Default Admin: <strong className="font-mono-num text-[#0B3B45]">admin</strong> /{' '}
+                    <strong className="font-mono-num text-[#0B3B45]">1234</strong>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUsername('admin');
+                        setPassword('1234');
+                        setError('');
+                      }}
+                      className="cursor-pointer rounded-lg border border-[#D6E8EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#09677E] hover:bg-[#E3F6F8]"
+                    >
+                      Fill Admin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUsername('staff');
+                        setPassword('1234');
+                        setError('');
+                      }}
+                      className="cursor-pointer rounded-lg border border-[#D6E8EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#4A6670] hover:bg-[#E3F6F8]"
+                    >
+                      Fill Staff
+                    </button>
                   </div>
                 </div>
 

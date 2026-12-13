@@ -457,7 +457,7 @@ export function SettingsAndDoctorsView({
                   <>
                     <div className="flex items-center justify-center gap-3">
                       <img
-                        src={settings.logo_path || '/brand/logo_full.png'}
+                        src={settings.logo_path || '/brand/logo_mark.png'}
                         alt="Lab Logo"
                         className="h-10 w-10 object-contain"
                       />

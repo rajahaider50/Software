@@ -160,7 +160,7 @@ export default function App() {
   if (!user) {
     return (
       <>
-        <CursorGlow enabled={vfxMode === 'Full'} suspended={false} />
+        <CursorGlow enabled={vfxMode === 'Full'} suspended={false} clicksEnabled={vfxMode !== 'Off'} />
         <LoginView onSuccess={(u) => setUser(u)} />
       </>
     );
@@ -187,7 +187,7 @@ export default function App() {
     <div className="relative flex min-h-screen bg-[#F4FAFB] text-[#0B3B45]">
       <div className="aurora-blob aurora-aqua" />
       <div className="aurora-blob aurora-coral" />
-      <CursorGlow enabled={vfxMode === 'Full'} suspended={activeTab === 'results'} />
+      <CursorGlow enabled={vfxMode === 'Full'} suspended={activeTab === 'results'} clicksEnabled={vfxMode !== 'Off'} />
 
       {user.must_change_password === 1 ? (
         <ForcePasswordModal
@@ -262,7 +262,7 @@ export default function App() {
             <div className="flex min-w-0 items-center gap-3">
               <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[12px] bg-white p-1 shadow-xs">
                 <img
-                  src={labSettings?.logo_path || '/brand/logo_full.png'}
+                  src={labSettings?.logo_path || '/brand/logo_mark.png'}
                   alt="Homigo Care Emblem"
                   className="h-full w-full object-contain"
                 />
@@ -466,7 +466,11 @@ export default function App() {
                 onOpenOrder={handleOpenOrder}
               />
             ) : (
-              <AdminAccessView key="access" />
+              <AdminAccessView
+                key="access"
+                licenseStatus={licenseStatus}
+                onLicenseChanged={loadShellData}
+              />
             )}
           </AnimatePresence>
         </main>

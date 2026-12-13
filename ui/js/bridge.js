@@ -161,7 +161,8 @@ window.HC_BRIDGE = (() => {
           return { ok: true, mode: "preview", settings: mockDb.settings, license: { activated: false, key: "", message: "Browser Preview Mode" }, user: mockDb.currentUser };
         case "login": {
           const [u, p] = args;
-          const found = mockDb.users.find((x) => x.username === String(u || "").trim());
+          const cleanU = String(u || "").trim().toLowerCase();
+          const found = mockDb.users.find((x) => x.username.toLowerCase() === cleanU);
           if (!found || found.password_plain !== p) return { ok: false, error: "Invalid username or password." };
           if (!found.is_active) return { ok: false, code: "pending_approval", error: "Your account is awaiting Admin approval in Users & Secret Keys." };
           mockDb.currentUser = { id: found.id, username: found.username, full_name: found.full_name, role: found.role, is_active: 1, must_change_password: found.must_change_password };
@@ -458,10 +459,26 @@ window.HC_BRIDGE = (() => {
           mockRequireAdmin();
           mockDb.keys = mockDb.keys.filter((x) => x.id !== Number(args[0]));
           return { ok: true };
-        case "activate_license":
+        case "activate_license": {
           mockRequireAuth();
-          mockDb.settings.active_license_key = String(args[0] || "").toUpperCase();
-          return { ok: true, message: "Preview license activated!", license: { activated: true, key: mockDb.settings.active_license_key } };
+          const kStr = String(args[0] || "").trim().toUpperCase();
+          const rec = mockDb.keys.find((x) => x.license_key.toUpperCase() === kStr);
+          if (!rec || !rec.is_active) return { ok: false, message: "Invalid or disabled key in preview store." };
+          mockDb.settings.active_license_key = kStr;
+          return { ok: true, message: `Preview license activated (${kStr})`, license: { activated: true, key: kStr, message: "Preview Active" } };
+        }
+        case "deactivate_license":
+          mockRequireAdmin();
+          mockDb.settings.active_license_key = "";
+          return { ok: true, message: "Demo Mode (No key activated)", license: { activated: false, key: "", message: "Demo Mode" } };
+        case "validate_license_key": {
+          mockRequireAuth();
+          const kStr = String(args[0] || "").trim().toUpperCase();
+          const rec = mockDb.keys.find((x) => x.license_key.toUpperCase() === kStr);
+          if (!rec) return { ok: true, valid: false, message: "Key not found." };
+          if (!rec.is_active) return { ok: true, valid: false, message: "Key is disabled." };
+          return { ok: true, valid: true, message: `Valid Key (Expires: ${rec.expires_at})` };
+        }
         case "create_backup":
         case "run_diagnostics":
           mockRequireAuth();

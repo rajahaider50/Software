@@ -14,13 +14,20 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { apiFetch, downloadProtectedFile } from '../lib/api';
-import type { LicenseKeyRecord, StaffUser } from '../types/lab';
+import type { LicenseKeyRecord, LicenseStatus, StaffUser } from '../types/lab';
 import { AnimatedPageHeader, GlassPanel, PageTransition, StatusIndicator, TactileButton } from './MotionPrimitives';
 
-export function AdminAccessView() {
+export function AdminAccessView({
+  licenseStatus,
+  onLicenseChanged,
+}: {
+  licenseStatus?: LicenseStatus | null;
+  onLicenseChanged?: () => void;
+}) {
   const [keys, setKeys] = useState<LicenseKeyRecord[]>([]);
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [desktopFiles, setDesktopFiles] = useState<Array<{ name: string; size: number }>>([]);
+  const [localLicense, setLocalLicense] = useState<LicenseStatus | null>(licenseStatus || null);
 
   const [days, setDays] = useState('30');
   const [hours, setHours] = useState('0');
@@ -39,14 +46,16 @@ export function AdminAccessView() {
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   async function loadAll() {
-    const [kRes, uRes, dRes] = await Promise.all([
+    const [kRes, uRes, dRes, sRes] = await Promise.all([
       apiFetch<{ keys: LicenseKeyRecord[] }>('/api/license-keys'),
       apiFetch<{ users: StaffUser[] }>('/api/users'),
       apiFetch<{ files: Array<{ name: string; size: number }> }>('/api/desktop/files'),
+      apiFetch<LicenseStatus>('/api/license-keys/status'),
     ]);
     setKeys(kRes.keys);
     setUsers(uRes.users);
     setDesktopFiles(dRes.files);
+    setLocalLicense(sRes);
   }
 
   useEffect(() => {
@@ -64,6 +73,7 @@ export function AdminAccessView() {
       setTestKey(res.license_key);
       setLabel('');
       await loadAll();
+      onLicenseChanged?.();
       setNotice({ type: 'ok', text: `Secret Key generated (${res.license_key}), expires ${res.expires_at}` });
     } catch (e) {
       setNotice({ type: 'err', text: (e as Error).message });
@@ -77,7 +87,21 @@ export function AdminAccessView() {
         method: 'POST',
         body: JSON.stringify({ key: keyStr }),
       });
+      await loadAll();
+      onLicenseChanged?.();
       setNotice({ type: 'ok', text: res.message });
+    } catch (e) {
+      setNotice({ type: 'err', text: (e as Error).message });
+    }
+  }
+
+  async function handleDeactivateLicense() {
+    setNotice(null);
+    try {
+      await apiFetch('/api/license-keys/deactivate', { method: 'POST' });
+      await loadAll();
+      onLicenseChanged?.();
+      setNotice({ type: 'ok', text: 'License deactivated — switched to Demo Mode.' });
     } catch (e) {
       setNotice({ type: 'err', text: (e as Error).message });
     }
@@ -96,11 +120,13 @@ export function AdminAccessView() {
       body: JSON.stringify({ is_active: currentActive ? 0 : 1 }),
     });
     await loadAll();
+    onLicenseChanged?.();
   }
 
   async function handleDeleteKey(id: number) {
     await apiFetch(`/api/license-keys/${id}`, { method: 'DELETE' });
     await loadAll();
+    onLicenseChanged?.();
   }
 
   async function handleValidateKey() {
@@ -179,6 +205,26 @@ export function AdminAccessView() {
       ) : null}
 
       <GlassPanel solid>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#D6E8EB] bg-[#F4FAFB] px-4 py-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <span
+              className={`rounded-full px-2.5 py-0.5 font-bold ${
+                localLicense?.activated ? 'bg-[#E6F6EE] text-[#067647]' : 'bg-[#FFF4DB] text-[#8A5300]'
+              }`}
+            >
+              {localLicense?.activated ? 'Licensed Terminal' : 'Demo Mode'}
+            </span>
+            <span className="font-mono-num font-semibold text-[#0B3B45]">
+              {localLicense?.key ? `${localLicense.key} · ${localLicense.message}` : localLicense?.message || 'No key activated'}
+            </span>
+          </div>
+          {localLicense?.activated ? (
+            <TactileButton variant="secondary" onClick={handleDeactivateLicense} className="h-8 px-3 text-xs">
+              Deactivate Key
+            </TactileButton>
+          ) : null}
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D6E8EB] pb-4">
           <div className="flex items-center gap-2.5">
             <KeyRound className="h-5 w-5 text-[#09677E]" />

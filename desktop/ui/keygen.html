@@ -18,27 +18,34 @@
   <div id="kg-splash" class="intro-overlay" role="dialog" aria-label="Secret Key Manager Intro">
     <div class="intro-aurora-1"></div>
     <div class="intro-aurora-2"></div>
-    <div class="intro-stage" style="width:260px;height:260px;">
-      <img class="intro-layer layer-roof" src="assets/brand/roof.png" alt="" />
-      <img class="intro-layer layer-heart" src="assets/brand/heart.png" alt="" />
-      <img class="intro-layer layer-wordmark" src="assets/brand/wordmark.png" alt="Homigo Care" />
+    <div class="intro-stack">
+      <div class="intro-stage" style="width:200px;height:200px;">
+        <img class="intro-layer layer-roof" src="assets/brand/roof.png" alt="" />
+        <img class="intro-layer layer-hand-l" src="assets/brand/hand_left.png" alt="" />
+        <img class="intro-layer layer-hand-r" src="assets/brand/hand_right.png" alt="" />
+        <img class="intro-layer layer-heart" src="assets/brand/heart.png" alt="" />
+        <img class="intro-layer layer-swoosh" src="assets/brand/swoosh.png" alt="" />
+      </div>
+      <img class="intro-wordmark layer-wordmark" style="width:240px;animation-delay:950ms;" src="assets/brand/wordmark.png" alt="Homigo Care" />
     </div>
-    <div style="margin-top:12px;font-size:16px;font-weight:700;letter-spacing:0.12em;color:var(--hc-primary);">SECRET KEY GENERATOR</div>
+    <div style="margin-top:14px;font-size:15px;font-weight:700;letter-spacing:0.12em;color:var(--hc-primary);position:relative;z-index:2;">SECRET KEY GENERATOR</div>
   </div>
 
   <!-- SCR-17 Secret Key Manager Main Window -->
   <div style="position:relative;z-index:5;width:100%;height:100%;display:flex;flex-direction:column;padding:24px;gap:16px;overflow-y:auto;">
-    <header class="glass-surface" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;">
+    <header class="glass-surface" style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
       <div style="display:flex;align-items:center;gap:12px;">
-        <div style="width:40px;height:40px;border-radius:12px;background:#fff;padding:3px;border:1px solid var(--hc-border);">
-          <img src="assets/brand/logo_full.png" alt="Homigo Care" style="width:100%;height:100%;object-fit:contain;" />
+        <div style="width:42px;height:42px;border-radius:12px;background:#fff;padding:4px;border:1px solid var(--hc-border);">
+          <img src="assets/brand/logo_mark.png" alt="Homigo Care" style="width:100%;height:100%;object-fit:contain;" />
         </div>
         <div>
           <h1 style="margin:0;font-size:18px;font-weight:700;">Homigo Care Key Manager v8.0</h1>
           <div id="kg-dbpath" class="mono" style="font-size:12px;color:var(--hc-ink-soft);">Connecting to database...</div>
         </div>
       </div>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span id="kg-lic-badge" class="badge badge-warning">Demo Mode</span>
+        <button id="kg-deactivate" type="button" class="btn btn-quiet btn-sm" style="display:none;">Deactivate</button>
         <button id="kg-refresh" type="button" class="btn btn-quiet btn-sm">Refresh</button>
         <button id="kg-exit" type="button" class="btn btn-danger btn-sm">Close</button>
       </div>
@@ -58,6 +65,15 @@
         <input id="kg-label" class="input" type="text" placeholder="e.g. Homigo Lahore Branch" />
       </div>
       <button id="kg-generate" type="button" class="btn btn-accent">Generate Secret Key</button>
+    </div>
+
+    <div class="solid-card" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">
+      <div class="field-group" style="flex:1;min-width:240px;">
+        <label class="field-label" for="kg-verify-in">Verify or Activate Key on Local Lab Database</label>
+        <input id="kg-verify-in" class="input mono" type="text" placeholder="Enter key (e.g. LAB-30D-A1B2-C3D4)" style="text-transform:uppercase;" />
+      </div>
+      <button id="kg-verify-btn" type="button" class="btn btn-quiet">Verify Key</button>
+      <button id="kg-activate-btn" type="button" class="btn btn-primary">Activate on Lab DB</button>
     </div>
 
     <div id="kg-banner" class="mono" style="display:none;padding:12px 16px;border-radius:12px;background:var(--hc-aqua-soft);border:1px solid var(--hc-aqua);font-weight:700;"></div>
@@ -87,6 +103,9 @@
   <script>
     (() => {
       let apiRef = null;
+      let previewKeys = [];
+      let previewActiveKey = "";
+
       function getApi() {
         return new Promise((resolve) => {
           if (window.pywebview && window.pywebview.api) return resolve(window.pywebview.api);
@@ -99,12 +118,72 @@
       async function callKg(method, ...args) {
         if (!apiRef) apiRef = await getApi();
         if (apiRef && typeof apiRef[method] === "function") return await apiRef[method](...args);
-        if (method === "bootstrap") return { ok: true, db_path: "Preview Mode", keys: [] };
-        if (method === "generate_key") {
-          const k = `LAB-${args[0] || 30}D-PREV-${Math.floor(1000 + Math.random() * 9000)}`;
-          return { ok: true, license_key: k, expires_at: "2027-12-13 12:00:00", keys: [{ id: Date.now(), license_key: k, label: args[2] || "Client", expires_at: "2027-12-13 12:00:00", is_active: 1, computed_status: "Active" }] };
+
+        if (method === "bootstrap" || method === "list_keys") {
+          return {
+            ok: true,
+            db_path: "Preview Mode",
+            keys: previewKeys,
+            license: { activated: !!previewActiveKey, key: previewActiveKey, message: previewActiveKey ? `Active (${previewActiveKey})` : "Demo Mode" },
+          };
         }
-        return { ok: true, keys: [] };
+        if (method === "generate_key") {
+          const k = `LAB-${Math.max(1, args[0] || 30)}D-PREV-${Math.floor(1000 + Math.random() * 9000)}`;
+          previewKeys.unshift({ id: Date.now(), license_key: k, label: args[2] || "Client", expires_at: "2027-12-13 12:00:00", is_active: 1, computed_status: "Active" });
+          return { ok: true, license_key: k, expires_at: "2027-12-13 12:00:00", keys: previewKeys, license: { activated: !!previewActiveKey, key: previewActiveKey } };
+        }
+        if (method === "toggle_key") {
+          const rec = previewKeys.find((x) => x.id === args[0]);
+          if (rec) { rec.is_active = args[1] ? 1 : 0; rec.computed_status = rec.is_active ? "Active" : "Disabled"; }
+          return { ok: true, keys: previewKeys, license: { activated: !!previewActiveKey, key: previewActiveKey } };
+        }
+        if (method === "delete_key") {
+          previewKeys = previewKeys.filter((x) => x.id !== args[0]);
+          return { ok: true, keys: previewKeys, license: { activated: !!previewActiveKey, key: previewActiveKey } };
+        }
+        if (method === "validate_key") {
+          const k = String(args[0] || "").trim().toUpperCase();
+          const rec = previewKeys.find((x) => x.license_key.toUpperCase() === k);
+          if (!rec) return { ok: false, valid: false, message: "Key not found in preview store." };
+          if (!rec.is_active) return { ok: false, valid: false, message: "Key is disabled." };
+          return { ok: true, valid: true, message: `Valid key (Expires: ${rec.expires_at})` };
+        }
+        if (method === "activate_key") {
+          const k = String(args[0] || "").trim().toUpperCase();
+          const rec = previewKeys.find((x) => x.license_key.toUpperCase() === k);
+          if (!rec || !rec.is_active) return { ok: false, message: "Key invalid or disabled." };
+          previewActiveKey = k;
+          return { ok: true, message: `Activated ${k}`, keys: previewKeys, license: { activated: true, key: k, message: `Active (${k})` } };
+        }
+        if (method === "deactivate_key") {
+          previewActiveKey = "";
+          return { ok: true, message: "Demo Mode (No key activated)", keys: previewKeys, license: { activated: false, key: "", message: "Demo Mode" } };
+        }
+        return { ok: true, keys: previewKeys };
+      }
+
+      function renderLicenseBadge(lic) {
+        const badge = document.getElementById("kg-lic-badge");
+        const deact = document.getElementById("kg-deactivate");
+        if (!badge) return;
+        if (lic && lic.activated) {
+          badge.className = "badge badge-success";
+          badge.textContent = `Licensed (${lic.key})`;
+          if (deact) deact.style.display = "inline-flex";
+        } else {
+          badge.className = "badge badge-warning";
+          badge.textContent = "Demo Mode";
+          if (deact) deact.style.display = "none";
+        }
+      }
+
+      function showBanner(text, ok = true) {
+        const bn = document.getElementById("kg-banner");
+        bn.style.display = "block";
+        bn.style.background = ok ? "var(--hc-aqua-soft)" : "var(--hc-high-soft)";
+        bn.style.borderColor = ok ? "var(--hc-aqua)" : "var(--hc-high)";
+        bn.style.color = ok ? "var(--hc-ink)" : "var(--hc-high)";
+        bn.textContent = text;
       }
 
       function renderKeys(keys) {
@@ -133,13 +212,23 @@
           c4.appendChild(b);
 
           const c5 = document.createElement("td");
-          const act = document.createElement("div"); act.style.display = "flex"; act.style.gap = "6px";
+          const act = document.createElement("div"); act.style.display = "flex"; act.style.gap = "6px"; act.style.flexWrap = "wrap";
+          const actBtn = document.createElement("button"); actBtn.className = "btn btn-primary btn-sm"; actBtn.textContent = "Activate";
+          actBtn.onclick = async () => {
+            const r = await callKg("activate_key", k.license_key);
+            if (!r.ok) { window.HC_MOTION.toast(r.message || "Activation failed", "error"); return; }
+            renderLicenseBadge(r.license);
+            renderKeys(r.keys || []);
+            showBanner(`License activated: ${k.license_key}`, true);
+            window.HC_MOTION.toast("License activated!");
+          };
           const copyBtn = document.createElement("button"); copyBtn.className = "btn btn-quiet btn-sm"; copyBtn.textContent = "Copy";
           copyBtn.onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(k.license_key).catch(() => {}); window.HC_MOTION.toast("Copied key"); };
           const togBtn = document.createElement("button"); togBtn.className = "btn btn-quiet btn-sm"; togBtn.textContent = k.is_active ? "Disable" : "Enable";
-          togBtn.onclick = async () => { const r = await callKg("toggle_key", k.id, !k.is_active); if (r.ok) renderKeys(r.keys); };
+          togBtn.onclick = async () => { const r = await callKg("toggle_key", k.id, !k.is_active); if (r.ok) { renderKeys(r.keys); renderLicenseBadge(r.license); } };
           const delBtn = document.createElement("button"); delBtn.className = "btn btn-danger btn-sm"; delBtn.textContent = "Delete";
-          delBtn.onclick = async () => { const r = await callKg("delete_key", k.id); if (r.ok) renderKeys(r.keys); };
+          delBtn.onclick = async () => { const r = await callKg("delete_key", k.id); if (r.ok) { renderKeys(r.keys); renderLicenseBadge(r.license); } };
+          if (k.computed_status === "Active") act.appendChild(actBtn);
           act.appendChild(copyBtn); act.appendChild(togBtn); act.appendChild(delBtn);
           c5.appendChild(act);
           tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5);
@@ -148,8 +237,10 @@
       }
 
       window.addEventListener("DOMContentLoaded", async () => {
+        if (window.HC_MOTION && window.HC_MOTION.initCursorGlow) window.HC_MOTION.initCursorGlow();
         const boot = await callKg("bootstrap");
         document.getElementById("kg-dbpath").textContent = `Database: ${boot.db_path || "-"}`;
+        renderLicenseBadge(boot.license);
         renderKeys(boot.keys || []);
         const splash = document.getElementById("kg-splash");
         setTimeout(() => { if (splash) splash.remove(); }, 1650);
@@ -161,15 +252,44 @@
           const lbl = document.getElementById("kg-label").value;
           const r = await callKg("generate_key", d, h, lbl);
           if (!r.ok) { window.HC_MOTION.toast(r.error, "error"); return; }
-          const bn = document.getElementById("kg-banner");
-          bn.style.display = "block";
-          bn.textContent = `Generated: ${r.license_key} (Expires: ${r.expires_at})`;
+          document.getElementById("kg-verify-in").value = r.license_key;
+          showBanner(`Generated: ${r.license_key} (Expires: ${r.expires_at})`, true);
+          renderLicenseBadge(r.license);
           renderKeys(r.keys || []);
           window.HC_MOTION.toast(`Key generated: ${r.license_key}`);
         };
+        document.getElementById("kg-verify-btn").onclick = async () => {
+          const v = document.getElementById("kg-verify-in").value;
+          const r = await callKg("validate_key", v);
+          showBanner(r.message || "Checked", !!r.valid);
+          window.HC_MOTION.toast(r.message || "Checked", r.valid ? "success" : "error");
+        };
+        document.getElementById("kg-activate-btn").onclick = async () => {
+          const v = document.getElementById("kg-verify-in").value;
+          const r = await callKg("activate_key", v);
+          if (!r.ok) {
+            showBanner(r.message || "Activation failed", false);
+            window.HC_MOTION.toast(r.message || "Activation failed", "error");
+            return;
+          }
+          renderLicenseBadge(r.license);
+          renderKeys(r.keys || []);
+          showBanner(`License activated: ${v.trim().toUpperCase()}`, true);
+          window.HC_MOTION.toast("License activated!");
+        };
+        document.getElementById("kg-deactivate").onclick = async () => {
+          const r = await callKg("deactivate_key");
+          renderLicenseBadge(r.license);
+          renderKeys(r.keys || []);
+          showBanner("License deactivated — Demo Mode restored.", true);
+          window.HC_MOTION.toast("Switched to Demo Mode");
+        };
         document.getElementById("kg-refresh").onclick = async () => {
           const r = await callKg("list_keys");
-          if (r.ok) renderKeys(r.keys || []);
+          if (r.ok) {
+            renderLicenseBadge(r.license);
+            renderKeys(r.keys || []);
+          }
         };
         document.getElementById("kg-exit").onclick = () => callKg("exit_app");
       });

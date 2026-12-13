@@ -26,8 +26,10 @@ def _resolve_logo_path(raw_logo_path):
             if os.path.exists(rel):
                 return rel
     for cand in (
+        _resource_path("ui", "assets", "brand", "logo_mark.png"),
         _resource_path("ui", "assets", "brand", "logo_full.png"),
         _resource_path("assets", "icons", "lab_emblem.png"),
+        os.path.join(APP_DIR, "ui", "assets", "brand", "logo_mark.png"),
         os.path.join(APP_DIR, "ui", "assets", "brand", "logo_full.png"),
     ):
         if os.path.exists(cand):

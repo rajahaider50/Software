@@ -31,8 +31,8 @@ export async function generateLabReportPdf(
 
   if (settings.show_header === 1) {
     const logoSrc =
-      (await loadImageDataUrl(settings.logo_path || '/brand/logo_full.png')) ||
-      (await loadImageDataUrl('/brand/logo_full.png'));
+      (await loadImageDataUrl(settings.logo_path || '/brand/logo_mark.png')) ||
+      (await loadImageDataUrl('/brand/logo_mark.png'));
     if (logoSrc) {
       try {
         doc.addImage(logoSrc, 'PNG', 15, y - 1, 22, 22);
@@ -248,8 +248,8 @@ export async function generateReceiptPdf(
   let y = 7;
 
   const logoSrc =
-    (await loadImageDataUrl(settings.logo_path || '/brand/logo_full.png')) ||
-    (await loadImageDataUrl('/brand/logo_full.png'));
+    (await loadImageDataUrl(settings.logo_path || '/brand/logo_mark.png')) ||
+    (await loadImageDataUrl('/brand/logo_mark.png'));
   if (logoSrc) {
     try {
       doc.addImage(logoSrc, 'PNG', 34, y, 12, 12);

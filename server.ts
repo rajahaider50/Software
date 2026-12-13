@@ -230,21 +230,14 @@ function initDatabase(): void {
 
   const nowStr = formatNow();
   db.prepare(
-    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)'
+    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 0, ?)'
   ).run('admin', 'Lab Administrator', hashPw('1234'), 'Admin', nowStr);
   db.prepare(
-    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)'
+    'INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 0, ?)'
   ).run('staff', 'Lab Operator', hashPw('1234'), 'Operator', nowStr);
 
-  // Flag legacy seeded accounts still using '1234' to rotate password on login
-  const seeded = db
-    .prepare("SELECT id, password_hash, must_change_password FROM users WHERE username IN ('admin', 'staff')")
-    .all() as Array<{ id: number; password_hash: string; must_change_password: number }>;
-  for (const u of seeded) {
-    if (verifyPw('1234', u.password_hash).ok && !u.must_change_password) {
-      db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(u.id);
-    }
-  }
+  // Restore smooth default sign-in for seeded demo credentials without forced lockout
+  db.prepare("UPDATE users SET must_change_password = 0, is_active = 1 WHERE LOWER(username) IN ('admin', 'staff') AND must_change_password = 1").run();
 
   const defaultSigners = [
     { name: 'Dr. Mahwish Nawaz', title: 'MBBS (RMP)' },
@@ -271,6 +264,14 @@ function initDatabase(): void {
     1,
     ''
   );
+
+  // Upgrade legacy brand strings from earlier builds to Homigo Care
+  db.prepare(
+    `UPDATE lab_settings
+     SET lab_name = CASE WHEN UPPER(TRIM(COALESCE(lab_name, ''))) IN ('', 'STANDARD DIAGNOSTIC LABORATORY') THEN 'HOMIGO CARE DIAGNOSTIC LABORATORY' ELSE lab_name END,
+         tagline = CASE WHEN TRIM(COALESCE(tagline, '')) IN ('', 'Accurate & Reliable Clinical Testing') THEN 'Because Care Begins at Home' ELSE tagline END
+     WHERE id = 1`
+  ).run();
 
   // Seed default doctors and starter clinical catalog when tables are empty
   const docCount = (db.prepare('SELECT COUNT(*) AS c FROM doctors').get() as { c: number }).c;
@@ -344,7 +345,23 @@ interface AuthUser {
   must_change_password?: number;
 }
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+function loadOrCreateSessionSecret(): string {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  const secretPath = path.join(ROOT_DIR, '.session_secret');
+  try {
+    if (fs.existsSync(secretPath)) {
+      const existing = fs.readFileSync(secretPath, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const fresh = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretPath, fresh, { mode: 0o600 });
+    return fresh;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const SESSION_SECRET = loadOrCreateSessionSecret();
 
 function createToken(user: AuthUser): string {
   const payload = Buffer.from(
@@ -416,7 +433,7 @@ async function startServer() {
       return;
     }
     const row = db
-      .prepare('SELECT id, username, full_name, password_hash, role, is_active, COALESCE(must_change_password, 0) AS must_change_password FROM users WHERE username = ?')
+      .prepare('SELECT id, username, full_name, password_hash, role, is_active, COALESCE(must_change_password, 0) AS must_change_password FROM users WHERE LOWER(username) = LOWER(?)')
       .get(username) as (AuthUser & { password_hash: string; is_active: number }) | undefined;
     if (!row) {
       res.status(401).json({ error: 'Invalid User ID or Password.' });
@@ -1567,6 +1584,13 @@ async function startServer() {
     db.prepare('UPDATE lab_settings SET active_license_key = ? WHERE id = 1').run(cleanKey);
     logActivity('key', `License Activated: ${cleanKey}`, `Expires ${row.expires_at}`, user.username);
     res.json({ ok: true, key: cleanKey, message: `License activated until ${row.expires_at}` });
+  });
+
+  app.post('/api/license-keys/deactivate', requireAuth, requireAdmin, (req, res) => {
+    const user = (req as express.Request & { user: AuthUser }).user;
+    db.prepare("UPDATE lab_settings SET active_license_key = '' WHERE id = 1").run();
+    logActivity('key', 'License Deactivated', 'Switched back to Demo Mode', user.username);
+    res.json({ ok: true, key: '', message: 'Demo Mode (No key activated)' });
   });
 
   app.post('/api/license-keys', requireAuth, requireAdmin, (req, res) => {

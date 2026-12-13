@@ -373,7 +373,7 @@ window.HC_SCREENS_ADMIN = (() => {
       const sheet = h("div", { style: "background:#fff;border:1px solid var(--hc-border);border-radius:12px;padding:14px;text-align:center;" });
       if (headerChk.checked) {
         sheet.appendChild(h("div", { style: "display:flex;align-items:center;justify-content:center;gap:10px;" }, [
-          h("img", { src: "assets/brand/logo_full.png", alt: "Logo", style: "width:38px;height:38px;object-fit:contain;" }),
+          h("img", { src: "assets/brand/logo_mark.png", alt: "Logo", style: "width:38px;height:38px;object-fit:contain;" }),
           h("div", { style: "text-align:left;" }, [
             h("div", { style: "font-weight:700;color:var(--hc-primary);font-size:15px;", text: nameIn.value || "HOMIGO CARE DIAGNOSTIC LABORATORY" }),
             h("div", { style: "font-size:11px;color:var(--hc-ink-soft);", text: tagIn.value || "Because Care Begins at Home" }),
@@ -525,8 +525,40 @@ window.HC_SCREENS_ADMIN = (() => {
     async function loadKeys() {
       const res = await bridge().call("list_license_keys");
       const keys = res.keys || [];
+      const lic = res.license || {};
       keysCard.innerHTML = "";
       keysCard.appendChild(h("h3", { style: "margin:0;font-size:16px;font-weight:700;", text: "Secret Access & License Keys" }));
+
+      const licBanner = h("div", {
+        style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--hc-canvas);border:1px solid var(--hc-border);font-size:12px;",
+      }, [
+        h("div", { style: "display:flex;align-items:center;gap:8px;" }, [
+          h("span", { class: `badge ${lic.activated ? "badge-success" : "badge-warning"}`, text: lic.activated ? "Licensed" : "Demo Mode" }),
+          h("span", { class: "mono", style: "font-weight:600;", text: lic.key ? `${lic.key} · ${lic.message}` : (lic.message || "No key activated") }),
+        ]),
+        lic.activated ? h("button", {
+          type: "button", class: "btn btn-quiet btn-sm", text: "Deactivate",
+          onclick: async () => { await bridge().call("deactivate_license"); motion().toast("License deactivated"); loadKeys(); },
+        }) : null,
+      ]);
+      keysCard.appendChild(licBanner);
+
+      const verifyIn = h("input", { class: "input mono", placeholder: "Verify Key (LAB-30D-...)" });
+      const verifyMsg = h("div", { style: "display:none;font-size:12px;font-weight:600;padding:8px 10px;border-radius:8px;" });
+      keysCard.appendChild(h("div", { style: "display:flex;gap:8px;" }, [
+        verifyIn,
+        h("button", {
+          type: "button", class: "btn btn-quiet", text: "Verify Key",
+          onclick: async () => {
+            const vr = await bridge().call("validate_license_key", verifyIn.value);
+            verifyMsg.style.display = "block";
+            verifyMsg.style.background = vr.valid ? "var(--hc-success-soft)" : "var(--hc-high-soft)";
+            verifyMsg.style.color = vr.valid ? "var(--hc-success)" : "var(--hc-high)";
+            verifyMsg.textContent = vr.message || "Checked";
+          },
+        }),
+      ]));
+      keysCard.appendChild(verifyMsg);
 
       const daysIn = h("input", { class: "input mono", type: "number", value: "30" });
       const hrsIn = h("input", { class: "input mono", type: "number", value: "0" });
@@ -545,6 +577,7 @@ window.HC_SCREENS_ADMIN = (() => {
           if (!r.ok) { motion().toast(r.error, "error"); return; }
           latestBox.style.display = "block";
           latestBox.textContent = `Generated: ${r.license_key} (Expires: ${r.expires_at})`;
+          verifyIn.value = r.license_key;
           motion().toast(`Key generated: ${r.license_key}`);
           loadKeys();
         },
@@ -559,7 +592,8 @@ window.HC_SCREENS_ADMIN = (() => {
           h("td", { class: "mono", style: "font-size:12px;", text: String(k.expires_at || "").slice(0, 16) }),
           h("td", {}, [h("span", { class: `badge ${k.computed_status === "Active" ? "badge-success" : "badge-high"}`, text: k.computed_status })]),
           h("td", {}, [
-            h("div", { style: "display:flex;gap:6px;" }, [
+            h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;" }, [
+              k.computed_status === "Active" ? h("button", { type: "button", class: "btn btn-primary btn-sm", text: "Activate", onclick: async () => { const r = await bridge().call("activate_license", k.license_key); if (r.ok) { motion().toast("License activated!"); loadKeys(); } else motion().toast(r.message || r.error, "error"); } }) : null,
               h("button", { type: "button", class: "btn btn-quiet btn-sm", text: "Copy", onclick: () => { if (navigator.clipboard) navigator.clipboard.writeText(k.license_key).catch(() => {}); motion().toast("Key copied"); } }),
               h("button", { type: "button", class: "btn btn-quiet btn-sm", text: k.is_active ? "Disable" : "Enable", onclick: async () => { await bridge().call("toggle_license_key", k.id, !k.is_active); loadKeys(); } }),
               h("button", { type: "button", class: "btn btn-danger btn-sm", text: "Del", onclick: async () => { await bridge().call("delete_license_key", k.id); loadKeys(); } }),
@@ -747,18 +781,30 @@ window.HC_SCREENS_ADMIN = (() => {
       h("p", { style: "margin:0;font-size:13px;color:var(--hc-ink-soft);", text: "Enter a secret key issued by Secret Key Manager." }),
       msgBox,
       keyIn,
-      h("div", { style: "display:flex;justify-content:flex-end;gap:10px;" }, [
-        h("button", { type: "button", class: "btn btn-quiet", text: "Close", onclick: () => backdrop.remove() }),
+      h("div", { style: "display:flex;justify-content:space-between;gap:10px;" }, [
         h("button", {
-          type: "button", class: "btn btn-accent", text: "Activate",
+          type: "button", class: "btn btn-quiet", text: "Deactivate",
           onclick: async () => {
-            const r = await bridge().call("activate_license", keyIn.value);
+            const r = await bridge().call("deactivate_license");
             msgBox.style.display = "block";
-            msgBox.style.color = r.ok ? "var(--hc-success)" : "var(--hc-high)";
+            msgBox.style.color = r.ok ? "var(--hc-ink)" : "var(--hc-high)";
             msgBox.textContent = r.message || r.error;
-            if (r.ok) motion().toast("License activated!");
+            if (r.ok) motion().toast("Switched to Demo Mode");
           },
         }),
+        h("div", { style: "display:flex;gap:8px;" }, [
+          h("button", { type: "button", class: "btn btn-quiet", text: "Close", onclick: () => backdrop.remove() }),
+          h("button", {
+            type: "button", class: "btn btn-accent", text: "Activate",
+            onclick: async () => {
+              const r = await bridge().call("activate_license", keyIn.value);
+              msgBox.style.display = "block";
+              msgBox.style.color = r.ok ? "var(--hc-success)" : "var(--hc-high)";
+              msgBox.textContent = r.message || r.error;
+              if (r.ok) motion().toast("License activated!");
+            },
+          }),
+        ]),
       ]),
     ]);
     backdrop.appendChild(box);
@@ -780,7 +826,7 @@ window.HC_SCREENS_ADMIN = (() => {
       if (previewMode === "a4") {
         sheetHost.appendChild(h("div", { style: "width:100%;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:24px;" }, [
           h("div", { style: "display:flex;align-items:center;justify-content:center;gap:12px;border-bottom:2px solid var(--hc-primary);padding-bottom:10px;margin-bottom:14px;" }, [
-            h("img", { src: "assets/brand/logo_full.png", alt: "Homigo Care", style: "width:42px;height:42px;object-fit:contain;" }),
+            h("img", { src: "assets/brand/logo_mark.png", alt: "Homigo Care", style: "width:42px;height:42px;object-fit:contain;" }),
             h("div", { style: "text-align:center;" }, [
               h("h2", { style: "margin:0;color:var(--hc-primary);font-size:18px;font-weight:700;", text: "HOMIGO CARE DIAGNOSTIC LABORATORY" }),
               h("div", { style: "font-size:12px;color:var(--hc-ink-soft);", text: "Because Care Begins at Home" }),
@@ -812,7 +858,7 @@ window.HC_SCREENS_ADMIN = (() => {
       } else {
         sheetHost.appendChild(h("div", { class: "mono", style: "width:320px;background:#fff;border:1px dashed #64748b;border-radius:8px;padding:18px;font-size:12px;" }, [
           h("div", { style: "text-align:center;border-bottom:1px dashed #94a3b8;padding-bottom:8px;margin-bottom:8px;" }, [
-            h("img", { src: "assets/brand/logo_full.png", alt: "Logo", style: "width:32px;height:32px;object-fit:contain;margin:0 auto 4px;" }),
+            h("img", { src: "assets/brand/logo_mark.png", alt: "Logo", style: "width:32px;height:32px;object-fit:contain;margin:0 auto 4px;" }),
             h("div", { style: "font-weight:700;font-size:13px;", text: "HOMIGO CARE LAB" }),
             h("div", { style: "font-size:11px;color:#475569;", text: "80mm Official Cash Receipt" }),
           ]),

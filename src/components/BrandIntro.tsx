@@ -76,47 +76,50 @@ export function BrandIntro({
         style={{ background: 'radial-gradient(circle, rgba(253,124,65,0.16), transparent 70%)' }}
       />
 
-      <div className="relative h-[320px] w-[320px] select-none sm:h-[340px] sm:w-[340px]">
-        <img
-          src="/brand/roof.png"
-          alt=""
-          className="hc-layer-roof pointer-events-none absolute inset-0 h-full w-full object-contain"
-        />
-        <img
-          src="/brand/hand_left.png"
-          alt=""
-          className="hc-layer-hand-l pointer-events-none absolute inset-0 h-full w-full object-contain"
-        />
-        <img
-          src="/brand/hand_right.png"
-          alt=""
-          className="hc-layer-hand-r pointer-events-none absolute inset-0 h-full w-full object-contain"
-        />
-        <img
-          src="/brand/heart.png"
-          alt=""
-          className="hc-layer-heart pointer-events-none absolute inset-0 h-full w-full object-contain"
-        />
-        <img
-          src="/brand/swoosh.png"
-          alt=""
-          className="hc-layer-swoosh pointer-events-none absolute inset-0 h-full w-full object-contain"
-        />
+      <div className="relative z-10 flex flex-col items-center px-6 text-center select-none">
+        <div className="relative h-[220px] w-[220px] sm:h-[260px] sm:w-[260px]">
+          <img
+            src="/brand/roof.png"
+            alt=""
+            className="hc-layer-roof pointer-events-none absolute inset-0 h-full w-full scale-[1.16] object-contain"
+          />
+          <img
+            src="/brand/hand_left.png"
+            alt=""
+            className="hc-layer-hand-l pointer-events-none absolute inset-0 h-full w-full scale-[1.16] object-contain"
+          />
+          <img
+            src="/brand/hand_right.png"
+            alt=""
+            className="hc-layer-hand-r pointer-events-none absolute inset-0 h-full w-full scale-[1.16] object-contain"
+          />
+          <img
+            src="/brand/heart.png"
+            alt=""
+            className="hc-layer-heart pointer-events-none absolute inset-0 h-full w-full scale-[1.16] object-contain"
+          />
+          <img
+            src="/brand/swoosh.png"
+            alt=""
+            className="hc-layer-swoosh pointer-events-none absolute inset-0 h-full w-full scale-[1.16] object-contain"
+          />
+        </div>
+
         <img
           src="/brand/wordmark.png"
           alt="Homigo Care"
-          className="hc-layer-wordmark pointer-events-none absolute inset-0 h-full w-full object-contain"
+          className="hc-layer-wordmark pointer-events-none mt-2 h-auto w-[260px] max-w-[82vw] object-contain sm:w-[310px]"
         />
         <img
           src="/brand/tagline.png"
           alt="Because Care Begins at Home"
-          className="hc-layer-tagline pointer-events-none absolute inset-0 h-full w-full object-contain"
+          className="hc-layer-tagline pointer-events-none mt-2 h-auto w-[210px] max-w-[70vw] object-contain sm:w-[248px]"
         />
-      </div>
 
-      <span className="mt-4 rounded-full border border-[#D6E8EB] bg-white/80 px-4 py-1.5 text-xs font-semibold text-[#4A6670]">
-        Click anywhere or press Esc to continue
-      </span>
+        <span className="mt-7 rounded-xl border border-[#D6E8EB] bg-white/85 px-4 py-1.5 text-xs font-semibold text-[#4A6670] shadow-xs">
+          Click anywhere or press Esc to continue
+        </span>
+      </div>
     </div>
   );
 }

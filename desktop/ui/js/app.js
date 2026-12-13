@@ -78,7 +78,7 @@
     // Brand header
     sidebar.appendChild(h("div", { class: "sidebar-brand" }, [
       h("div", { class: "sidebar-brand-mark" }, [
-        h("img", { src: "assets/brand/logo_full.png", alt: "Homigo Care", style: "width:100%;height:100%;object-fit:contain;" }),
+        h("img", { src: "assets/brand/logo_mark.png", alt: "Homigo Care", style: "width:100%;height:100%;object-fit:contain;" }),
       ]),
       h("div", {}, [
         h("div", { class: "sidebar-brand-title", text: "HOMIGO CARE" }),

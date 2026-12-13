@@ -290,18 +290,14 @@ def init_db():
 
     now_seed = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur.execute(
-        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)",
+        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 0, ?)",
         ("admin", "Lab Administrator", hash_pw("1234"), "Admin", now_seed),
     )
     cur.execute(
-        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 1, ?)",
+        "INSERT OR IGNORE INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_at) VALUES (?, ?, ?, ?, 1, 0, ?)",
         ("staff", "Lab Operator", hash_pw("1234"), "Operator", now_seed),
     )
-    # Flag legacy default accounts still using '1234' so they rotate password on login
-    for urow in cur.execute("SELECT id, password_hash, must_change_password FROM users WHERE username IN ('admin', 'staff')").fetchall():
-        ok_def, _ = verify_pw("1234", urow["password_hash"])
-        if ok_def and not urow["must_change_password"]:
-            cur.execute("UPDATE users SET must_change_password = 1 WHERE id = ?", (urow["id"],))
+    cur.execute("UPDATE users SET must_change_password = 0, is_active = 1 WHERE LOWER(username) IN ('admin', 'staff') AND must_change_password = 1")
 
     default_signers = [
         {"name": "Dr. Mahwish Nawaz", "title": "MBBS (RMP)"},
@@ -330,6 +326,14 @@ def init_db():
             1,
             "",
         ),
+    )
+    cur.execute(
+        """
+        UPDATE lab_settings
+        SET lab_name = CASE WHEN UPPER(TRIM(COALESCE(lab_name, ''))) IN ('', 'STANDARD DIAGNOSTIC LABORATORY') THEN 'HOMIGO CARE DIAGNOSTIC LABORATORY' ELSE lab_name END,
+            tagline = CASE WHEN TRIM(COALESCE(tagline, '')) IN ('', 'Accurate & Reliable Clinical Testing') THEN 'Because Care Begins at Home' ELSE tagline END
+        WHERE id = 1
+        """
     )
 
     default_doctors = [
@@ -511,7 +515,7 @@ def verify_user_detailed(username, password):
     if not clean_user or not password:
         return {"ok": False, "code": "invalid", "error": "Username and password are required."}
     conn = get_conn()
-    row = conn.execute("SELECT * FROM users WHERE username = ?", (clean_user,)).fetchone()
+    row = conn.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", (clean_user,)).fetchone()
     if not row:
         conn.close()
         return {"ok": False, "code": "invalid", "error": "Invalid username or password."}
@@ -1667,6 +1671,15 @@ def activate_license_key(key_value, actor="admin"):
     conn.close()
     log_activity("key", f"License Activated: {clean_key}", msg, actor)
     return {"ok": True, "message": msg, "license_key": clean_key}
+
+
+def deactivate_license_key(actor="admin"):
+    conn = get_conn()
+    conn.execute("UPDATE lab_settings SET active_license_key = '' WHERE id = 1")
+    conn.commit()
+    conn.close()
+    log_activity("key", "License Deactivated", "Switched back to Demo Mode", actor)
+    return {"ok": True, "message": "Demo Mode (No key activated)", "license_key": ""}
 
 
 def get_license_status():
