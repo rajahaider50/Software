@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Homigo Care</string>
+    <string name="app_tagline">Because Care Begins at Home</string>
+    <string name="app_suite_label">Diagnostic Lab Suite</string>
+    <string name="cd_brand_logo">Homigo Care emblem</string>
+    <string name="cd_open_menu">Open navigation menu</string>
+    <string name="cd_global_search">Search orders, doctors, and tests</string>
+    <string name="cd_clinical_alerts">Open clinical alerts</string>
+    <string name="cd_toggle_sound">Toggle sound effects</string>
+    <string name="cd_sign_out">Sign out of workspace</string>
+    <string name="cd_show_password">Show password</string>
+    <string name="cd_hide_password">Hide password</string>
+    <string name="cd_user_avatar">User profile avatar</string>
+</resources>
